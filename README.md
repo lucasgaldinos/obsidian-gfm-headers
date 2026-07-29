@@ -1,10 +1,23 @@
 # GFM Heading Links
 
-[![Version](https://img.shields.io/badge/version-1.3.8-blue)](https://github.com/lucasgaldinos/obsidian-gfm-headers/releases)
+[![Version](https://img.shields.io/badge/version-1.4.0-blue)](https://github.com/lucasgaldinos/obsidian-gfm-headers/releases)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Obsidian](https://img.shields.io/badge/Obsidian-%E2%89%A5%201.0.0-8b5cf6)](https://obsidian.md)
 
 Resolve GFM-style kebab-case heading links at runtime inside Obsidian — no export hacks, no file modification.
+
+- [GFM Heading Links](#gfm-heading-links)
+  + [What it does](#what-it-does)
+  + [How it works](#how-it-works)
+  + [Settings](#settings)
+  + [Compatibility](#compatibility)
+  + [Documentation](#documentation)
+  + [Development](#development)
+    - [Pre-submission validation](#pre-submission-validation)
+    - [Branches](#branches)
+  + [Known Limitations](#known-limitations)
+  + [License](#license)
+  + [Author](#author)
 
 ## What it does
 
@@ -26,7 +39,7 @@ Instead of DOM mutation observers or CodeMirror 6 `ViewPlugin` extensions (which
 
 - **Click Navigation (`openLinkText`)**: Monkeypatches `app.workspace.openLinkText`. When any link is clicked (Live Preview, Source Mode, or Reading View), the slug is looked up in a lightweight `DocumentIndex`. A temporary virtual block (`#^gfm-click-<slug>`) is injected into Obsidian's metadata cache, triggering native scroll + highlight — even for duplicate headings.
 - **Page Preview (`hover-link`)**: Monkeypatches `app.workspace.trigger`. When Obsidian fires the `"hover-link"` event, the `linktext` property is mutated mid-air before the Page Preview plugin processes it.
-- **Autocomplete (`EditorSuggest.selectSuggestion`)**: When you select a heading from the `[[#` dropdown, the inserted link uses the GFM slug format. The original heading text is preserved as the display alias (e.g., `[[#my-heading\|My Heading]]`).
+- **Autocomplete (`EditorSuggest.selectSuggestion`)**: When you select a heading from the `[[#` dropdown, the inserted link uses the GFM slug format — including correct collision suffixes for duplicate headings. The original heading text is preserved as the display alias (e.g., `[[#my-heading\|My Heading]]`).
 
 ```mermaid
 flowchart LR
@@ -63,8 +76,8 @@ The plugin adds a settings tab under **Settings → GFM Heading Links**:
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| **Link prefix** | `""` (empty) | Character prepended to the GFM slug in autocomplete output. Example: `§` → `[[Note#§my-heading]]`. |
-| **Link suffix** | `""` (empty) | Character appended to the GFM slug in autocomplete output. Example: `¶` → `[[Note#my-heading¶]]`. |
+| **Link prefix** | `""` (empty) | Character prepended to the heading display text in autocomplete output. Example: `§` → `[[Note#my-heading\|§My Heading]]`. |
+| **Link suffix** | `""` (empty) | Character appended to the heading display text in autocomplete output. Example: `¶` → `[[Note#my-heading\|My Heading¶]]`. |
 | **Enable wikilink alias** | `true` | When using wikilinks (`[[`), automatically appends `\|Original Heading` after the GFM slug. Disable for bare `[[#slug]]`. |
 
 Affixes are **cosmetic only** — they are stripped during link resolution so navigation still works regardless of what prefix/suffix you configure.
@@ -109,7 +122,8 @@ Powered by [eslint-plugin-obsidianmd](https://www.npmjs.com/package/eslint-plugi
 
 ## Known Limitations
 
-- **HTML anchor hover preview**: `<a id="...">` and `<a name="...">` targets resolve correctly on **click** (all view modes — the async resolver reads file content via `vault.read()`), but hover preview does not yet support HTML anchors. The hover interceptor uses the synchronous `resolveGfmTargetSync()` path which only consults the in-memory metadata cache (no disk I/O for HTML anchor scanning).
+- **HTML anchor hover preview**: `<a id="...">` and `<a name="...">` targets resolve correctly on **click** (all view modes — handled by `revealTargetInView` fallback in `patch-link-click.ts`), but hover preview does not yet support HTML anchors. The hover interceptor uses the synchronous `resolveGfmTargetSync()` path which only consults the in-memory metadata cache.
+- **Autocomplete duplicate resolution**: Depends on undocumented `chooser.values` internals (6 fallback paths, confirmed via runtime probe 2026-07-26). If Obsidian restructures its autocomplete internals, duplicate headings may briefly lose collision suffixes until the probe paths are updated. All undocumented type surfaces are centralized in [`src/types.ts`](./src/types.ts) under the UNDOCUMENTED header.
 
 ## License
 

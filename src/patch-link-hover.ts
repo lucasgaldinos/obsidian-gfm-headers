@@ -39,29 +39,26 @@
  * ```
  */
 
-import { resolveGfmTargetSync, type GfmHeadingLinksPlugin } from "./resolve-target";
+import { resolveGfmTargetSync } from "./resolve-target";
 import { debugLog } from "./debug";
 import { isGfmSlug } from "./gfm-slugify";
 import { injectVirtualBlock } from "./virtual-block";
-
-/** Shape of the event payload emitted by Obsidian's hover-link trigger. */
-interface HoverEventPayload {
-    linktext?: string;
-    sourcePath?: string;
-    hoverParent?: { file?: { path?: string } };
-}
+import { createFileResolver, createMetadataReader } from "./adapters";
+import type { ILinkPatchContext, HoverEventPayload} from "./types";
 
 /**
  * Applies the `trigger('hover-link')` monkeypatch for GFM heading link
  * Page Preview hover support.
  *
- * @param plugin - The main GfmHeadingLinksPlugin instance.
+ * @param context - The link patch context providing app, settings, and file resolver.
  * @returns A cleanup function that restores the original `trigger` method.
  *          Must be called during the plugin's `onunload` lifecycle.
  */
-export function applyHoverPatch(plugin: GfmHeadingLinksPlugin): () => void {
-    const workspace = plugin.app.workspace;
+export function applyHoverPatch(context: ILinkPatchContext): () => void {
+    const workspace = context.app.workspace;
     const originalTrigger = workspace.trigger.bind(workspace);
+    const fileResolver = createFileResolver(context.app);
+    const metadataReader = createMetadataReader(context.app);
 
     workspace.trigger = (name: string, ...args: unknown[]) => {
         if (name === "hover-link" && args.length > 0) {
@@ -76,10 +73,10 @@ export function applyHoverPatch(plugin: GfmHeadingLinksPlugin): () => void {
 
                     if (hashIdx !== -1) {
                         const notePath = linktext.substring(0, hashIdx);
-                        const slug = linktext.substring(hashIdx + 1);
-                        debugLog("patch:hover-link:slug", { slug });
+                        const rawSlug = linktext.substring(hashIdx + 1);
+                        debugLog("patch:hover-link:slug", { rawSlug });
 
-                        if (!isGfmSlug(slug)) {
+                        if (!isGfmSlug(rawSlug)) {
                             return originalTrigger(name, ...args);
                         }
 
@@ -92,15 +89,21 @@ export function applyHoverPatch(plugin: GfmHeadingLinksPlugin): () => void {
                         } else if (hoverEventPayload.hoverParent?.file?.path) {
                             sourcePath = hoverEventPayload.hoverParent.file.path;
                         } else {
-                            sourcePath = plugin.app.workspace.getActiveFile()?.path ?? "";
+                            sourcePath = context.app.workspace.getActiveFile()?.path ?? "";
                         }
                         debugLog("patch:hover-link:sourcePath", { sourcePath });
 
                         // Use the synchronous resolver (no disk I/O, no HTML anchors)
-                        const result = resolveGfmTargetSync(plugin, notePath, slug, sourcePath);
+                        const result = resolveGfmTargetSync(
+                            fileResolver,
+                            metadataReader,
+                            notePath,
+                            rawSlug,
+                            sourcePath
+                        );
 
                         if (result.type === "success" && result.target?.type === "heading" && result.file) {
-                            const cache = plugin.app.metadataCache.getFileCache(result.file);
+                            const cache = context.app.metadataCache.getFileCache(result.file);
                             if (cache) {
                                 // Inject virtual block and rewrite the link text
                                 injectVirtualBlock(cache, result.target.slug, result.target.position || {
@@ -110,7 +113,7 @@ export function applyHoverPatch(plugin: GfmHeadingLinksPlugin): () => void {
 
                                 const virtualId = `gfm-${result.target.slug}`;
                                 hoverEventPayload.linktext = `${notePath}#^${virtualId}`;
-                                debugLog("reveal:preview-virtual-block", { originalSlug: slug, virtualId });
+                                debugLog("reveal:preview-virtual-block", { originalSlug: rawSlug, virtualId });
                             }
                         } else {
                             debugLog("patch:hover-link:target", { found: false, type: result.type });

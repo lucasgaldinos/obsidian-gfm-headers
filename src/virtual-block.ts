@@ -1,21 +1,14 @@
 /**
  * Virtual Block Injection — Shared Utility for GFM Heading Navigation.
  *
- * This module provides the single shared implementation of the virtual block
- * injection pattern used by both click navigation and hover preview. Previously
- * this pattern was duplicated in `patch-workspace.ts` with the only difference
- * being the virtual block ID prefix (`gfm-click-` vs `gfm-`).
+ * This module provides the single shared implementation of the virtual block injection pattern used by both click navigation (`patch-link-click.ts`) and hover preview (`patch-link-hover.ts`). Previously this pattern was duplicated with the only difference being the virtual block ID prefix (`gfm-click-` vs `gfm-`).
  *
  * ## How it works
  *
- * 1. A temporary block entry is injected into Obsidian's `cache.blocks` map
- *    with a synthetic block ID and the target heading's section position.
- * 2. The caller rewrites the link text to point to `#^virtualId` instead of
- *    the original GFM slug.
- * 3. Obsidian's native navigation/preview renderer resolves the block
- *    reference and scrolls/highlights the target section.
- * 4. After `VIRTUAL_BLOCK_CLEANUP_MS` milliseconds, the temporary block
- *    is removed from `cache.blocks` to avoid polluting Obsidian's cache.
+ * 1. A temporary block entry is injected into Obsidian's `cache.blocks` map with a synthetic block ID and the target heading's section position.
+ * 2. The caller rewrites the link text to point to `#^virtualId` instead of the original GFM slug.
+ * 3. Obsidian's native navigation/preview renderer resolves the block reference and scrolls/highlights the target section.
+ * 4. After `VIRTUAL_BLOCK_CLEANUP_MS` milliseconds, the temporary block is removed from `cache.blocks` to avoid polluting Obsidian's cache.
  *
  * Extracted per TASK-1006. DRY, single source of truth for the cleanup timeout.
  */

@@ -323,7 +323,7 @@ describe("isGfmSlug", () => {
 
     it("accepts slugs with affix characters (prefix/suffix)", () => {
         // § and ¶ are not uppercase letters, so they pass the guard.
-        // Affix stripping happens in normalizeSlug() before resolution.
+        // They will NOT resolve via DocumentIndex because gfmSlugify strips them — affix chars belong in the alias slot, not the URL fragment.
         expect(isGfmSlug("§my-heading")).toBe(true);
         expect(isGfmSlug("my-heading¶")).toBe(true);
         expect(isGfmSlug("§my-heading¶")).toBe(true);

@@ -9,9 +9,8 @@
  *
  * 1. **Lazy**: An index is not computed until the first time something asks for it (via `get()`). This avoids wasting CPU on files the user never links to.
  *
- * 2. **Promise-valued**: The cache stores `Promise<DocumentIndex>`, not `DocumentIndex` directly. This is crucial because `computeIndex()` is async (it reads file contents from disk). By storing the promise itself, multiple concurrent callers requesting the same uncached file will all await the SAME promise — we compute once, they all get the result.[^obs-1a]
+ * 2. **Promise-valued**: The cache stores `Promise<DocumentIndex>`, not `DocumentIndex` directly. This is crucial because `computeIndex()` is async (it reads file contents from disk). By storing the promise itself, multiple concurrent callers requesting the same uncached file will all await the SAME promise — we compute once, they all get the result.
  *
- *     [^obs-1a]: How does this work? How the `Promise` is the same as a `DocumentIndex`? How does `async` behave when it's expecting a promise? This question has more to do with typescript programming itself and not with this repository.
  *
  * 3. **Event-invalidated**: When a file changes (edit, rename, delete), the  cache entry is purged or updated. The next `get()` call will recompute  the index from the fresh file content.
  *
@@ -36,9 +35,10 @@
  * If memory becomes an issue in the future, we could add an LRU eviction policy or a maximum cache size, but for now the simple Map is sufficient.
  */
 
-import { Plugin, TFile } from "obsidian";
-import type { DocumentIndex } from "./types";
-import { buildDocumentIndex, scanHtmlAnchors } from "./document-index";
+import type { TFile } from "obsidian";
+import type { DocumentIndex, IMetadataReader, IVaultReader } from "./types";
+import { buildDocumentIndex } from "./document-index";
+import { scanHtmlAnchors } from "./html-anchor-scanner";
 
 /**
  * Central cache for document indices across the vault.
@@ -74,9 +74,13 @@ export class IndexCache {
     private cache = new Map<string, Promise<DocumentIndex>>();
 
     /**
-     * @param plugin - Reference to the Obsidian Plugin instance. We store this so we can access `plugin.app.vault.read()` and `plugin.app.metadataCache.getFileCache()` during index computation.
+     * @param metadata - Reads Obsidian's cached metadata for a file.
+     * @param vault - Reads raw file content from the vault.
      */
-    constructor(private plugin: Plugin) {}
+    constructor(
+        private metadata: IMetadataReader,
+        private vault: IVaultReader
+    ) {}
 
     /**
      * Retrieves (or computes and caches) the DocumentIndex for a given file.
@@ -161,28 +165,20 @@ export class IndexCache {
      */
     private async computeIndex(file: TFile): Promise<DocumentIndex> {
         // STEP 1: Read file content for HTML anchor scanning.
-        // This is an async disk I/O operation — the only reason this method
-        // is async. Everything else (heading cache access, index building)
-        // is synchronous.
-        const content = await this.plugin.app.vault.read(file);
+        // This is an async disk I/O operation — the only reason this method is async. Everything else (heading cache access, index building) is synchronous.
+        const content = await this.vault.read(file);
         const htmlAnchors = scanHtmlAnchors(content);
 
         // STEP 2: Get cached heading metadata from Obsidian.
-        // This is synchronous — Obsidian maintains this cache in memory.
-        // It may be null if the file hasn't been parsed yet (unlikely, since
-        // Obsidian parses all files on startup).
-        const cache = this.plugin.app.metadataCache.getFileCache(file);
+        // This is synchronous — Obsidian maintains this cache in memory. It may be null if the file hasn't been parsed yet (unlikely, since Obsidian parses all files on startup).
+        const cache = this.metadata.getFileCache(file);
 
         // STEP 3: Build the heading-based portion of the index.
-        // If cache is null, we pass an empty headings array so the index
-        // builder can still produce a valid (empty) Map.
+        // If cache is null, we pass an empty headings array so the index builder can still produce a valid (empty) Map.
         const index = buildDocumentIndex(cache || { headings: [] });
 
         // STEP 4: Merge HTML anchors into the index.
-        // We only add an HTML anchor if its slug doesn't already exist in
-        // the index. This means headings ALWAYS take priority over HTML anchors
-        // when there's a slug collision, which is the expected behavior:
-        // headings are the primary navigation mechanism, HTML anchors are fallbacks.
+        // We only add an HTML anchor if its slug doesn't already exist in the index. This means headings ALWAYS take priority over HTML anchors when there's a slug collision, which is the expected behavior: headings are the primary navigation mechanism, HTML anchors are fallbacks.
         for (const anchor of htmlAnchors) {
             if (!index.has(anchor.slug)) {
                 index.set(anchor.slug, anchor);
@@ -231,12 +227,9 @@ export class IndexCache {
         if (cached) {
             // Remove the old key...
             this.cache.delete(oldPath);
-            // ...and re-insert under the new key.
-            // The promise itself is unchanged — it still resolves to the same
-            // DocumentIndex, which is still valid since content hasn't changed.
+            // ...and re-insert under the new key. The promise itself is unchanged — it still resolves to the same DocumentIndex, which is still valid since content hasn't changed.
             this.cache.set(newPath, cached);
         }
-        // If there's no cached entry for the old path, this is a no-op.
-        // The file simply hadn't been indexed yet.
+        // If there's no cached entry for the old path, this is a no-op. The file simply hadn't been indexed yet.
     }
 }

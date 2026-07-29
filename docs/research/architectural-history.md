@@ -8,6 +8,19 @@ description: "Combined record of architecture questions, migration findings, and
 
 This document unites the historical research and questions that led to the current GFM Heading Links architecture.
 
+- [Architecture History \& Decisions](#architecture-history--decisions)
+  + [1. Core Architecture Problem](#1-core-architecture-problem)
+  + [2. Approaches Considered and Rejected](#2-approaches-considered-and-rejected)
+    - [A. Proxy-on-`getFileCache` (Rejected)](#a-proxy-on-getfilecache-rejected)
+    - [B. Injecting a Custom Cache Field (Rejected)](#b-injecting-a-custom-cache-field-rejected)
+    - [C. DOM-Based Interception (Rejected)](#c-dom-based-interception-rejected)
+  + [3. The Accepted Solution: Document Index + Virtual Block Injection](#3-the-accepted-solution-document-index--virtual-block-injection)
+  + [4. Release Infrastructure (v1.3.0 — 2026-07-18)](#4-release-infrastructure-v130--2026-07-18)
+    - [Branch Strategy: Production vs Development](#branch-strategy-production-vs-development)
+    - [CI/CD: GitHub Actions Release Workflow](#cicd-github-actions-release-workflow)
+    - [Community Directory Compliance](#community-directory-compliance)
+    - [Automated Review Linter — Lessons Learned (v1.3.1, 2026-07-20)](#automated-review-linter--lessons-learned-v131-2026-07-20)
+
 ## 1. Core Architecture Problem
 
 The original plugin implementation used an undocumented `Heading#Heading` subpath format to try to disambiguate duplicate headings. This proved unreliable because Obsidian's internal `resolveSubpath` function does not understand this syntax. This caused highlights to land on the wrong headings and navigation to fail.
@@ -48,7 +61,7 @@ This approach successfully handles duplicates, preserves native animations, and 
 To keep debug logging out of production builds while preserving it for development, the repository uses a two-branch strategy:
 
 | Branch | `DEBUG_ENABLED` | Purpose |
-|--------|-----------------|---------|
+| -------- | ----------------- | --------- |
 | `main` | `false` | Production — clean console, tagged releases |
 | `dev` | `true` | Development — full diagnostic logging |
 
@@ -63,7 +76,7 @@ Releases are automated via `.github/workflows/release.yml`:
 3. Creates a draft GitHub Release with `main.js`, `manifest.json`, and `styles.css` as attachments
 4. Release is manually reviewed and published via GitHub UI
 
-**Decision: GitHub Actions over manual releases.** The Obsidian Community Directory reads from GitHub Releases — each release must have the correct binary attachments. Automating this eliminates human error (forgetting to upload a file, misnaming the tag). Cost: $0 for public repositories (unlimited CI minutes).
+**Decision: GitHub Actions over manual releases.** The Obsidian Community Directory reads from GitHub Releases — each release must have the correct binary attachments. Automating this eliminates human error (forgetting to upload a file, misnaming the tag). Cost: \$0 for public repositories (unlimited CI minutes).
 
 ### Community Directory Compliance
 

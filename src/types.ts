@@ -28,62 +28,90 @@
  * - `ResolutionResult`: The outcome of trying to resolve a slug
  */
 
-import type { TFile, Pos } from "obsidian";
+import type { App, TFile, TAbstractFile, Pos, CachedMetadata } from "obsidian";
+
+/**
+ * Role-based interfaces for dependency injection.
+ *
+ * These small interfaces describe only the capabilities each consumer needs from Obsidian's API or from plugin-owned services. They are intentionally flat (direct methods, not nested under `.vault` / `.metadataCache`) so that implementations and tests read cleanly.
+ */
+
+/** Provides lazy access to a file's GFM slug index. */
+export interface IIndexProvider {
+    get(file: TFile): Promise<DocumentIndex>;
+}
+
+/** Read-only view of the user-configurable plugin settings. */
+export interface IGfmSettings {
+    readonly prefix: string;
+    readonly suffix: string;
+    readonly enableWikilinkAlias: boolean;
+}
+
+/** Resolves vault-relative paths and wikilink linkpaths to concrete files. */
+export interface IFileResolver {
+    getAbstractFileByPath(path: string): TAbstractFile | null;
+    getFirstLinkpathDest(linkpath: string, sourcePath: string): TFile | null;
+}
+
+/** Reads Obsidian's cached metadata for a file. */
+export interface IMetadataReader {
+    getFileCache(file: TFile): CachedMetadata | null;
+}
+
+/** Reads raw file content from the vault. */
+export interface IVaultReader {
+    read(file: TFile): Promise<string>;
+}
+
+/**
+ * Common plugin-shaped context consumed by patch modules.
+ *
+ * Centralizing these contexts in the contract file prevents the same dependency-bag interface from being redefined in every patch module.
+ */
+
+/** Base context shared by all patch modules. */
+export interface IPatchContext {
+    app: App;
+    settings: IGfmSettings;
+}
+
+/** Context for link click/hover patches, which also need the IndexCache. */
+export interface ILinkPatchContext extends IPatchContext {
+    indexCache: IIndexProvider;
+}
+
+/** Context for editor suggest patches. */
+export type IEditorSuggestContext = IPatchContext;
+
+/** Shape of the event payload emitted by Obsidian's hover-link trigger. */
+export interface HoverEventPayload {
+    linktext?: string;
+    sourcePath?: string;
+    hoverParent?: { file?: { path?: string } };
+}
 
 /**
  * Represents a markdown heading that has been resolved from a GFM slug.
  *
  * This is the primary target type — most GFM links point to headings. When a user writes `[[Note#my-heading]]`, the plugin looks up "my-heading" in the DocumentIndex and (if found) returns a `HeadingAnchorTarget` describing exactly where that heading lives.
  *
- * ## Why `position` is typed as `any`
+ * ## Why `position` uses Obsidian's `Pos` type
  *
- * Obsidian's `Pos` type (from `obsidian` module) is complex and has changed between versions. Rather than importing and coupling to a specific Obsidian version's type definition, we use `any` here. The position object is only ever passed back to Obsidian's own APIs (like `cache.blocks`), so the exact type doesn't matter — Obsidian knows how to read its own format.
- *
- * If Obsidian ever exports a stable `Pos` type, we should replace `any` with that type for better type safety.
+ * The `position` field stores section boundaries (start/end line, column, offset) matching Obsidian's internal `Pos` format. This is passed directly back to Obsidian's own APIs (like `cache.blocks`), so the exact shape matches what Obsidian expects.
  */
 export interface HeadingAnchorTarget {
-    /** Discriminator for union type narrowing (HeadingAnchorTarget vs HtmlAnchorTarget). */
     type: "heading";
 
-    /**
-     * The GFM-compliant slug for this heading. Includes collision suffixes if applicable (e.g., "my-heading-1"). This is the value that users type after the `#` in their links.
-     */
     slug: string;
 
     /**
      * The original heading text as it appears in the markdown source. Preserved for display/debugging purposes. Not used in slug resolution (that's what `slug` is for), but useful for logging and future UI features.
      */
     heading: string;
-
-    /**
-     * The heading level (1-6), corresponding to the number of `#` characters.
-     * - 1 = `# Heading` (document title level)
-     * - 2 = `## Heading` (section level)
-     * - 3 = `### Heading` (subsection level)
-     * - ...up to 6
-     * Used for section boundary computation in `buildDocumentIndex`.
-     */
     level: number;
-
-    /**
-     * The 0-based line number where this heading starts. This is the primary coordinate used for scrolling the editor view. Obtained from `heading.position.start.line` in Obsidian's HeadingCache.
-     */
     line: number;
-
-    /**
-     * The 0-based line number where this heading's section ends. Computed by `buildDocumentIndex` as the line just before the next heading of equal or higher level, or the end of file if this is the last heading at its level.
-     *
-     * Used for:
-     * - Virtual block injection (provides the section range for native scrolling)
-     * - Fallback reveal (verifies the target is within bounds)
-     */
     endLine: number;
-
-    /**
-     * The full position range object (start to end) for this heading's section.
-     * Injected into cache.blocks as a virtual block so Obsidian's native
-     * scrolling mechanism can locate the target.
-     */
     position?: Pos;
 }
 
@@ -104,22 +132,9 @@ export interface HeadingAnchorTarget {
  * An HTML anchor is a single-line element. There's no "section" concept like with headings. We set `endLine` to `line + 1` to represent a one-line span, which is sufficient for the virtual block injection trick.
  */
 export interface HtmlAnchorTarget {
-    /** Discriminator for union type narrowing. */
     type: "html-anchor";
-
-    /**
-     * The value of the `id` or `name` attribute on the anchor tag. This is what users type after `#` in their links. Example: for `<a id="custom-section"></a>`, slug is `"custom-section"`.
-     */
     slug: string;
-
-    /**
-     * The 0-based line number where the anchor tag appears. Used for scrolling the editor to this position.
-     */
     line: number;
-
-    /**
-     * The 0-based line number where this anchor's "section" ends. Always `line + 1` since anchors are single-line elements.
-     */
     endLine: number;
 }
 
@@ -207,4 +222,75 @@ export interface ResolutionResult {
      * The resolved TFile object for the target note. Present when `type` is `"success"` or `"passthrough"` (if the file was found). Undefined when `type` is `"file-not-found"`.
      */
     file?: TFile;
+}
+
+/*
+* ══════════════════════════════════════════════════════════════════════════════
+* UNDOCUMENTED OBSIDIAN INTERNALS — MAY BREAK ACROSS OBSIDIAN VERSIONS
+* ══════════════════════════════════════════════════════════════════════════════
+*
+* These types describe Obsidian's internal data shapes that are NOT part of the public API. Confirmed via runtime probing (2026-07-26). If anything breaks after an Obsidian update, audit this section first.
+*
+* Used by: patch-editor-suggest.ts, patch-link-click.ts
+*
+* ─── EditorSuggest autocomplete (patch-editor-suggest.ts) ───
+*/
+
+/**
+ * A single item in Obsidian's autocomplete dropdown — either a raw. SuggestionValue or wrapped as `{ item: SuggestionValue }`.
+ *
+ * @undocumented
+ */
+export type SuggestionDropdownItem = SuggestionValue | { item: SuggestionValue };
+
+/**
+ * Shape of a single suggestion value emitted by Obsidian's EditorSuggest.
+ *
+ * @undocumented
+ */
+export interface SuggestionValue {
+    heading?: string;
+    level?: number;
+    subpath?: string;
+    file?: TFile;
+    item?: {
+        heading?: string;
+        subpath?: string;
+        file?: TFile;
+        alias?: string;
+    };
+    alias?: string;
+}
+
+/**
+ * Shape of a suggestor instance in `workspace.editorSuggest.suggests`. Each suggestor has a `selectSuggestion` method we monkey-patch.
+ *
+ * @undocumented
+ */
+export interface EditorSuggestor {
+    selectSuggestion?: (value: SuggestionValue, evt: KeyboardEvent | MouseEvent) => void;
+}
+
+/**
+ * Internal structure of the suggestor's `chooser` (and `suggestions` fallback). Holds the dropdown items array we probe for occurrence matching.
+ *
+ * @undocumented
+ */
+export interface SuggestChooserInternal {
+    values?: SuggestionDropdownItem[];
+    items?: SuggestionDropdownItem[];
+    suggestions?: SuggestionDropdownItem[];
+}
+
+// ─── Editor scrolling (patch-link-click.ts) ───
+
+/**
+ * Shape of `MarkdownView.currentMode` with the undocumented `applyScroll` overload that accepts `{ highlight, center }` options.
+ *
+ * Obsidian's public `obsidian.d.ts` only declares `applyScroll(scroll: number)`. The real implementation (confirmed via decompiled app.js) also accepts the options object. If the overload is removed in a future Obsidian version, the `typeof` guard in `revealTargetInView` silently degrades.
+ *
+ * @undocumented
+ */
+export interface ScrollableMode {
+    applyScroll?: (line: number, opts: { center: boolean; highlight: boolean }) => void;
 }

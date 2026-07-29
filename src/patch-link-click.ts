@@ -29,21 +29,23 @@
  * ```
  */
 
-import { MarkdownView, type OpenViewState, type PaneType } from "obsidian";
-import { resolveGfmTarget, type GfmHeadingLinksPlugin } from "./resolve-target";
-import { revealTargetInView } from "./reveal-target";
+import { MarkdownView, View, type OpenViewState, type PaneType } from "obsidian";
+import type { ILinkPatchContext, AnchorTarget, ScrollableMode } from "./types";
+import { resolveGfmTarget } from "./resolve-target";
 import { injectVirtualBlock } from "./virtual-block";
+import { createFileResolver } from "./adapters";
 
 /**
  * Applies the `openLinkText` monkeypatch for GFM heading link click navigation.
  *
- * @param plugin - The main GfmHeadingLinksPlugin instance containing the IndexCache.
+ * @param context - Plugin context providing app workspace/metadata access, the IndexCache, and user settings.
  * @returns A cleanup function that restores the original `openLinkText` method.
  *          Must be called during the plugin's `onunload` lifecycle.
  */
-export function applyClickPatch(plugin: GfmHeadingLinksPlugin): () => void {
-    const workspace = plugin.app.workspace;
+export function applyClickPatch(context: ILinkPatchContext): () => void {
+    const workspace = context.app.workspace;
     const originalOpenLinkText = workspace.openLinkText.bind(workspace);
+    const fileResolver = createFileResolver(context.app);
 
     workspace.openLinkText = async (
         linktext: string,
@@ -52,51 +54,58 @@ export function applyClickPatch(plugin: GfmHeadingLinksPlugin): () => void {
         openViewState?: OpenViewState
     ) => {
         try {
-            if (typeof linktext === "string") {
-                const hashIdx = linktext.indexOf("#");
-                if (hashIdx !== -1) {
-                    const notePath = linktext.substring(0, hashIdx);
-                    const slug = linktext.substring(hashIdx + 1);
+            if (typeof linktext !== "string") {
+                return originalOpenLinkText(linktext, sourcePath, newLeaf, openViewState);
+            }
 
-                    // Resolve the GFM slug via our custom cache
-                    const targetResolution = await resolveGfmTarget(plugin, notePath, slug, sourcePath);
+            const hashIdx = linktext.indexOf("#");
+            if (hashIdx === -1) {
+                return originalOpenLinkText(linktext, sourcePath, newLeaf, openViewState);
+            }
 
-                    if (targetResolution.type === "success" && targetResolution.target && targetResolution.file) {
-                        if (targetResolution.target.type === "heading") {
-                            // Virtual Block Injection for native highlighting
-                            const cache = plugin.app.metadataCache.getFileCache(targetResolution.file);
-                            if (cache && targetResolution.target.position) {
-                                injectVirtualBlock(cache, targetResolution.target.slug, targetResolution.target.position, "gfm-click-");
+            const notePath = linktext.substring(0, hashIdx);
+            const rawSlug = linktext.substring(hashIdx + 1);
 
-                                // Delegate back to Obsidian with the virtual block
-                                const virtualId = `gfm-click-${targetResolution.target.slug}`;
-                                const targetLinktext = notePath ? `${notePath}#^${virtualId}` : `#^${virtualId}`;
-                                const res = await originalOpenLinkText(targetLinktext, sourcePath, newLeaf, openViewState);
+            // Resolve the GFM slug via our custom cache
+            const targetResolution = await resolveGfmTarget(
+                fileResolver,
+                context.indexCache,
+                notePath,
+                rawSlug,
+                sourcePath
+            );
 
-                                return res;
-                            }
-                        }
+            if (targetResolution.type === "success" && targetResolution.target && targetResolution.file) {
+                if (targetResolution.target.type === "heading") {
+                    const cache = context.app.metadataCache.getFileCache(targetResolution.file);
+                    if (cache && targetResolution.target.position) {
+                        injectVirtualBlock(cache, targetResolution.target.slug, targetResolution.target.position, "gfm-click-");
 
-                        // Fallback manual reveal (HTML Anchors or if cache fails)
-                        await originalOpenLinkText(targetResolution.file.path, sourcePath, newLeaf, openViewState);
-
-                        // Find the view and scroll to the target line
-                        const view = plugin.app.workspace.getActiveViewOfType(MarkdownView);
-                        if (view && view.file?.path === targetResolution.file.path) {
-                            revealTargetInView(view, targetResolution.target);
-                        } else {
-                            // Search all leaves for background tabs
-                            const leaves = plugin.app.workspace.getLeavesOfType("markdown");
-                            for (const leaf of leaves) {
-                                if (leaf.view instanceof MarkdownView && leaf.view.file?.path === targetResolution.file.path) {
-                                    revealTargetInView(leaf.view, targetResolution.target);
-                                    break;
-                                }
-                            }
-                        }
-                        return;
+                        // Delegate back to Obsidian with the virtual block
+                        const virtualId = `gfm-click-${targetResolution.target.slug}`;
+                        const targetLinktext = notePath ? `${notePath}#^${virtualId}` : `#^${virtualId}`;
+                        return originalOpenLinkText(targetLinktext, sourcePath, newLeaf, openViewState);
                     }
                 }
+
+                // Fallback manual reveal (HTML Anchors or if cache fails)
+                await originalOpenLinkText(targetResolution.file.path, sourcePath, newLeaf, openViewState);
+
+                // Find the view and scroll to the target line
+                const view = context.app.workspace.getActiveViewOfType(MarkdownView);
+                if (view && view.file?.path === targetResolution.file.path) {
+                    revealTargetInView(view, targetResolution.target);
+                } else {
+                    // Search all leaves for background tabs
+                    const leaves = context.app.workspace.getLeavesOfType("markdown");
+                    for (const leaf of leaves) {
+                        if (leaf.view instanceof MarkdownView && leaf.view.file?.path === targetResolution.file.path) {
+                            revealTargetInView(leaf.view, targetResolution.target);
+                            break;
+                        }
+                    }
+                }
+                return;
             }
         } catch (err) {
             console.error("[GFM Heading Links] Error in openLinkText patch:", err);
@@ -109,4 +118,22 @@ export function applyClickPatch(plugin: GfmHeadingLinksPlugin): () => void {
     return () => {
         workspace.openLinkText = originalOpenLinkText;
     };
+}
+
+/**
+ * Fallback manual scroll + highlight for targets that can't use virtual block injection (HTML anchors, or when the heading cache is unavailable).
+ *
+ * Two steps:
+ * 1. `setEphemeralState({ line })` — moves cursor without history entry.
+ * 2. `applyScroll(line, { center: true, highlight: true })` — native flash  animation. Uses the undocumented `ScrollableMode` overload (public  `obsidian.d.ts` only declares `applyScroll(scroll: number)`).  Guarded with `typeof` check — silently degrades if Obsidian removes it.
+ */
+function revealTargetInView(view: View, target: AnchorTarget) {
+    if (view instanceof MarkdownView) {
+        view.setEphemeralState({ line: target.line });
+
+        const mode = view.currentMode as ScrollableMode | null;
+        if (mode && typeof mode.applyScroll === "function") {
+            mode.applyScroll(target.line, { center: true, highlight: true });
+        }
+    }
 }

@@ -94,19 +94,9 @@ declare const DEBUG_ENABLED: boolean;
  * // Event-only log (no payload)
  * debugLog("cache:invalidated");
  * // Console: [GFM Heading Links] cache:invalidated
- *
- * @example
- * // Event with structured payload
- * debugLog("resolve:success", {
- *   slug: "my-heading",
- *   file: "notes/example.md",
- *   line: 42,
- *   type: "heading"
- * });
- * // Console: [GFM Heading Links] resolve:success ▶ { slug: "my-heading", file: "notes/example.md", line: 42, type: "heading" }
  */
 export function debugLog(event: string, payload?: Record<string, unknown>) {
-    if (DEBUG_ENABLED) {
+    if (typeof DEBUG_ENABLED !== "undefined" && DEBUG_ENABLED) {
         if (payload !== undefined) {
             console.debug(`[GFM Heading Links] ${event}`, payload);
         } else {
