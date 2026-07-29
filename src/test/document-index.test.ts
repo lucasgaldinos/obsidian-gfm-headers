@@ -19,14 +19,12 @@
  * - New Obsidian fields added to `CachedMetadata` won't break our tests.
  * - The test data is minimal and self-documenting.
  * - We can easily construct edge cases (empty headings, deep nesting, etc.).
- *
- * >[!warning]
- * >Would like tests to be registered on a logs folder.
  */
 
 import { describe, it, expect } from "vitest";
 import type { HeadingCache } from "obsidian";
-import { buildDocumentIndex, scanHtmlAnchors } from "../document-index";
+import { buildDocumentIndex } from "../document-index";
+import { scanHtmlAnchors } from "../html-anchor-scanner";
 
 /**
  * Test suite for `buildDocumentIndex` — the heading-to-index function.
@@ -45,12 +43,10 @@ describe("buildDocumentIndex", () => {
    * - The slug is correctly generated (lowercase, hyphenated).
    * - All target properties (heading, level, line, endLine) are preserved.
    *
-   * For a single heading with no subsequent headings, endLine equals the
-   * heading's own line (the section is just the heading itself with no body).
+   * For a single heading with no subsequent headings, endLine equals the heading's own line (the section is just the heading itself with no body).
    */
   it("builds an index from single heading", () => {
-    // Minimal HeadingCache entry — only the fields our function actually reads.
-    // Obsidian's real HeadingCache has more fields, but we don't need them.
+    // Minimal HeadingCache entry — only the fields our function actually reads. Obsidian's real HeadingCache has more fields, but we don't need them.
     const headings: HeadingCache[] = [
       {
         heading: "My Heading",
@@ -62,23 +58,19 @@ describe("buildDocumentIndex", () => {
       },
     ];
 
-    // Build the index, casting to `any` because we're not providing a full
-    // CachedMetadata object (missing sections, tags, links, etc.).
+    // Build the index, casting to `any` because we're not providing a full CachedMetadata object (missing sections, tags, links, etc.).
     const index = buildDocumentIndex({ headings } as any);
 
-    // Verify the index has exactly one entry.
-    // Using .size (Map property) rather than Object.keys().length.
+    // Verify the index has exactly one entry. Using .size (Map property) rather than Object.keys().length.
     expect(index.size).toBe(1);
 
-    // Look up the expected GFM slug.
-    // "My Heading" → gfmSlugify → "my-heading"
+    // Look up the expected GFM slug. "My Heading" → gfmSlugify → "my-heading"
     const target = index.get("my-heading");
 
     // The target must exist (not undefined).
     expect(target).toBeDefined();
 
-    // TypeScript narrowing: if target exists and is a heading...
-    // We check `type === "heading"` to narrow the union type.
+    // TypeScript narrowing: if target exists and is a heading. We check `type === "heading"` to narrow the union type.
     if (target?.type === "heading") {
       // Verify all properties are correctly preserved from the input.
       expect(target.slug).toBe("my-heading");
@@ -92,21 +84,17 @@ describe("buildDocumentIndex", () => {
   /**
    * DUPLICATE HEADING COLLISION SUFFIXES
    *
-   * When a file has multiple headings with identical text, GFM appends
-   * numeric suffixes: the first keeps the base slug, the second gets "-1",
-   * the third gets "-2", etc.
+   * When a file has multiple headings with identical text, GFM appends numeric suffixes: the first keeps the base slug, the second gets "-1", the third gets "-2", etc.
    *
    * This test verifies that:
    * - Three "Duplicates" headings produce three distinct slugs.
    * - The slugs are "duplicates", "duplicates-1", "duplicates-2".
    * - Each slug maps to the correct line number (order is preserved).
    *
-   * NOTE: GFM's suffix convention starts at "-1" for the SECOND occurrence,
-   * not "-0". This is different from some other slug systems.
+   * NOTE: GFM's suffix convention starts at "-1" for the SECOND occurrence, not "-0". This is different from some other slug systems.
    */
   it("handles duplicate headings with suffixes", () => {
-    // Three headings with identical text at different lines.
-    // They all have level 2 (##) and the same text "Duplicates".
+    // Three headings with identical text at different lines. They all have level 2 (##) and the same text "Duplicates".
     const headings: HeadingCache[] = [
       {
         heading: "Duplicates",
@@ -164,13 +152,11 @@ describe("buildDocumentIndex", () => {
   /**
    * SECTION BOUNDARY COMPUTATION (endLine)
    *
-   * This is the most complex test. It verifies that `endLine` is correctly
-   * computed based on heading hierarchy.
+   * This is the most complex test. It verifies that `endLine` is correctly computed based on heading hierarchy.
    *
    * ## The rule
    *
-   * A heading's section extends from its own line down to (but not including)
-   * the next heading of EQUAL OR HIGHER level (lower or equal level number).
+   * A heading's section extends from its own line down to (but not including) the next heading of EQUAL OR HIGHER level (lower or equal level number).
    *
    * ## The test document structure
    *
@@ -184,24 +170,18 @@ describe("buildDocumentIndex", () => {
    *
    * ## Expected endLine values
    *
-   * - **H1 (line 10)**: Section ends at line 24 (just before H1 Next at line 25).
-   *   H1 Next is the first subsequent heading with level ≤ 1.
+   * - **H1 (line 10)**: Section ends at line 24 (just before H1 Next at line 25). H1 Next is the first subsequent heading with level ≤ 1.
    *
-   * - **First H2 (line 12)**: Section ends at line 19 (just before H2 Next at line 20).
-   *   H2 Next is the first subsequent heading with level ≤ 2.
+   * - **First H2 (line 12)**: Section ends at line 19 (just before H2 Next at line 20). H2 Next is the first subsequent heading with level ≤ 2.
    *
-   * - **H3 (line 15)**: Section ends at line 19 (just before H2 Next at line 20).
-   *   H2 Next has level 2 ≤ 3, so it closes H3's section even though it's a
-   *   different heading text. Level, not text, determines section boundaries.
+   * - **H3 (line 15)**: Section ends at line 19 (just before H2 Next at line 20). H2 Next has level 2 ≤ 3, so it closes H3's section even though it's a different heading text. Level, not text, determines section boundaries.
    *
    * - **Second H2 (line 20)**: Section ends at line 24 (just before H1 Next at line 25).
    *
-   * - **H1 Next (line 25)**: Section ends at line 25 (no subsequent heading,
-   *   so endLine = its own line).
+   * - **H1 Next (line 25)**: Section ends at line 25 (no subsequent heading, so endLine = its own line).
    */
   it("computes endLine correctly based on heading levels", () => {
-    // Construct a realistic heading hierarchy.
-    // Levels: 1 (H1), 2 (H2), 3 (H3), 2 (H2), 1 (H1)
+    // Construct a realistic heading hierarchy. Levels: 1 (H1), 2 (H2), 3 (H3), 2 (H2), 1 (H1)
     const headings: HeadingCache[] = [
       {
         heading: "H1",
@@ -277,9 +257,7 @@ describe("buildDocumentIndex", () => {
   /**
    * CROSS-BASESLUG COLLISION (The "Commands" Problem — Bug 3 fix)
    *
-   * When a heading's literal text matches the collision-suffix pattern of
-   * another heading, the collision algorithm must detect the conflict and
-   * skip to the next available suffix.
+   * When a heading's literal text matches the collision-suffix pattern of another heading, the collision algorithm must detect the conflict and skip to the next available suffix.
    *
    * ## The test document structure
    *
@@ -293,16 +271,11 @@ describe("buildDocumentIndex", () => {
    *
    * ## The bug
    *
-   * Before the fix, the per-baseSlug counter saw "commands" → count=1
-   * for the 2nd "## Commands" and produced "commands-1", which collided
-   * with the literal "## Commands-1" heading. The Map.set() overwrote
-   * the literal entry, so #commands-1 silently pointed to the wrong heading.
+   * Before the fix, the per-baseSlug counter saw "commands" → count=1 for the 2nd "## Commands" and produced "commands-1", which collided with the literal "## Commands-1" heading. The Map.set() overwrote the literal entry, so #commands-1 silently pointed to the wrong heading.
    *
    * ## The fix
    *
-   * The collision loop now checks `index.has(finalSlug)` against the actual
-   * index rather than a per-baseSlug counter. This catches cross-baseSlug
-   * collisions and skips to the next available suffix.
+   * The collision loop now checks `index.has(finalSlug)` against the actual index rather than a per-baseSlug counter. This catches cross-baseSlug collisions and skips to the next available suffix.
    */
   it("handles cross-baseSlug collision (literal matches collision suffix)", () => {
     const headings: HeadingCache[] = [
@@ -374,9 +347,7 @@ describe("buildDocumentIndex", () => {
   /**
    * CROSS-BASESLUG COLLISION — REVERSED ORDER
    *
-   * Same scenario but "## Commands" headings appear BEFORE the literal
-   * "## Commands-1" headings. This verifies the fix works regardless
-   * of document ordering (whichever heading arrives first gets the slug).
+   * Same scenario but "## Commands" headings appear BEFORE the literal "## Commands-1" headings. This verifies the fix works regardless of document ordering (whichever heading arrives first gets the slug).
    */
   it("handles cross-baseSlug collision with reversed heading order", () => {
     const headings: HeadingCache[] = [
@@ -429,15 +400,13 @@ describe("buildDocumentIndex", () => {
     expect((cmd2 as any).line).toBe(10);
     expect((cmd2 as any).heading).toBe("Commands");
 
-    // "## Commands-1" (1st literal) at line 15 → "commands-1-1"
-    // because "commands-1" was already claimed by the duplicate "## Commands"
+    // "## Commands-1" (1st literal) at line 15 → "commands-1-1" because "commands-1" was already claimed by the duplicate "## Commands"
     const literal1 = index.get("commands-1-1");
     expect(literal1).toBeDefined();
     expect((literal1 as any).line).toBe(15);
     expect((literal1 as any).heading).toBe("Commands-1");
 
-    // "## Commands-1" (2nd literal) at line 20 → "commands-1-2"
-    // (suffix -2 because -1 and -1-1 are both taken)
+    // "## Commands-1" (2nd literal) at line 20 → "commands-1-2" (suffix -2 because -1 and -1-1 are both taken)
     const literal2 = index.get("commands-1-2");
     expect(literal2).toBeDefined();
     expect((literal2 as any).line).toBe(20);
@@ -470,9 +439,7 @@ describe("scanHtmlAnchors", () => {
    *
    * ## Line number verification
    *
-   * The test content is carefully constructed with known line positions.
-   * Line numbers are 0-based (matching Obsidian's convention) and are
-   * determined by splitting on `\n`.
+   * The test content is carefully constructed with known line positions. Line numbers are 0-based (matching Obsidian's convention) and are determined by splitting on `\n`.
    *
    * Content layout (0-based lines):
    * ```
@@ -489,8 +456,7 @@ describe("scanHtmlAnchors", () => {
    * Since leading whitespace is preserved in the template literal, the actual line numbers depend on the indentation. The test asserts specific line numbers that were empirically verified.
    */
   it("finds single and double quote id and name anchors", () => {
-    // Template literal with embedded HTML anchors.
-    // The leading newline (\n) means line 0 is empty.
+    // Template literal with embedded HTML anchors. The leading newline (\n) means line 0 is empty.
     const content = `
             Some text
             <a id="double"></a>
@@ -505,8 +471,7 @@ describe("scanHtmlAnchors", () => {
     // We expect exactly 4 anchors to be found.
     expect(anchors.length).toBe(4);
 
-    // Verify each anchor's slug and line number.
-    // Line numbers are 0-indexed based on the split.
+    // Verify each anchor's slug and line number. Line numbers are 0-indexed based on the split.
 
     // First anchor: <a id="double"> on line 2
     expect(anchors[0].slug).toBe("double");
@@ -521,11 +486,7 @@ describe("scanHtmlAnchors", () => {
     expect(anchors[2].line).toBe(5);
 
     // Fourth anchor: <A ID="UPPERCASE"> on line 6
-    // Note: the slug preserves the original case ("UPPERCASE"), not lowercased.
-    // This is because scanHtmlAnchors does NOT slugify — it returns the raw
-    // id/name value. The caller (IndexCache) inserts it into the DocumentIndex
-    // as-is. This means HTML anchors are case-sensitive, unlike heading slugs.
-    // This matches GitHub's behavior: <a id="Anchor"> is different from <a id="anchor">.
+    // Note: the slug preserves the original case ("UPPERCASE"), not lowercased. This is because scanHtmlAnchors does NOT slugify — it returns the raw id/name value. The caller (IndexCache) inserts it into the DocumentIndex as-is. This means HTML anchors are case-sensitive, unlike heading slugs. This matches GitHub's behavior: <a id="Anchor"> is different from <a id="anchor">.
     expect(anchors[3].slug).toBe("UPPERCASE");
     expect(anchors[3].line).toBe(6);
   });

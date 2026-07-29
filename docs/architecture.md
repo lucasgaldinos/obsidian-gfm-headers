@@ -63,6 +63,7 @@ classDiagram
     class patchLinkClick["<a href='../src/patch-link-click.ts'>patchLinkClick</a>"] {
         <<module>>
         +applyClickPatch(plugin) () => void
+        -revealTargetInView(view, target) void
     }
 
     class patchLinkHover["<a href='../src/patch-link-hover.ts'>patchLinkHover</a>"] {
@@ -73,7 +74,8 @@ classDiagram
     class patchEditorSuggest["<a href='../src/patch-editor-suggest.ts'>patchEditorSuggest</a>"] {
         <<module>>
         +applyEditorSuggestPatches(plugin) () => void
-        +transformSuggestion(value, plugin, instance) object
+        +transformSuggestion(value, plugin) object
+        +resolveHeadingOccurrence(headings, headingText, level, occurrenceIndex) string | null
     }
 
     class IndexCache["<a href='../src/index-cache.ts'>IndexCache</a>"] {
@@ -87,6 +89,10 @@ classDiagram
     class documentIndex["<a href='../src/document-index.ts'>documentIndex</a>"] {
         <<module>>
         +buildDocumentIndex(cache) DocumentIndex
+    }
+
+    class htmlAnchorScanner["<a href='../src/html-anchor-scanner.ts'>htmlAnchorScanner</a>"] {
+        <<module>>
         +scanHtmlAnchors(fileContent) HtmlAnchorTarget[]
     }
 
@@ -98,24 +104,22 @@ classDiagram
 
     class resolveTarget["<a href='../src/resolve-target.ts'>resolveTarget</a>"] {
         <<module>>
-        +resolveGfmTarget(plugin, notePath, slug, sourcePath) Promise~ResolutionResult~
-        +resolveGfmTargetSync(plugin, notePath, slug, sourcePath) ResolutionResult
+        +resolveGfmTarget(files, indexProvider, notePath, normalizedSlug, sourcePath) Promise~ResolutionResult~
+        +resolveGfmTargetSync(files, metadata, notePath, normalizedSlug, sourcePath) ResolutionResult
     }
 
-    class revealTarget["<a href='../src/reveal-target.ts'>revealTarget</a>"] {
+    class adapters["<a href='../src/adapters.ts'>adapters</a>"] {
         <<module>>
-        +revealTargetInView(view, target) void
+        +createFileResolver(app) IFileResolver
+        +createMetadataReader(app) IMetadataReader
+        +createVaultReader(app) IVaultReader
+        +isWikilinksEnabled(vault) boolean
     }
 
     class virtualBlock["<a href='../src/virtual-block.ts'>virtualBlock</a>"] {
         <<module>>
         +injectVirtualBlock(cache, slug, position, prefix) () => void
         +VIRTUAL_BLOCK_CLEANUP_MS: number
-    }
-
-    class linkParse["<a href='../src/link-parse.ts'>linkParse</a>"] {
-        <<module>>
-        +normalizeSlug(rawSlug, settings) string
     }
 
     class settings["<a href='../src/settings.ts'>settings</a>"] {
@@ -171,22 +175,24 @@ classDiagram
     GfmHeadingLinksPluginImpl ..> patchEditorSuggest : Calls applyEditorSuggestPatches (deferred 1s)
 
     %% Index construction chain
-    IndexCache --> documentIndex : Uses to build index
+    IndexCache --> documentIndex : Uses to build heading index
+    IndexCache --> htmlAnchorScanner : Uses to scan HTML anchors
     IndexCache --> AnchorTarget : Map values
     documentIndex --> gfmSlugify : Uses for heading slugification
+
+    %% Adapter wiring
+    main --> adapters : Creates readers at startup
+    patchLinkClick --> adapters : createFileResolver (hoisted)
+    patchLinkHover --> adapters : createFileResolver + createMetadataReader (hoisted)
 
     %% Click resolution chain
     patchLinkClick --> resolveTarget : resolveGfmTarget (async)
     patchLinkClick --> virtualBlock : injectVirtualBlock
-    patchLinkClick ..> linkParse : normalizeSlug before resolution
-
     %% Hover resolution chain
     patchLinkHover --> resolveTarget : resolveGfmTargetSync (sync)
     patchLinkHover --> virtualBlock : injectVirtualBlock
-    patchLinkHover ..> linkParse : normalizeSlug before resolution
 
-    %% Fallback reveal (HTML anchors)
-    patchLinkClick --> revealTarget : Fallback for HTML anchors
+
 
     %% Autocomplete chain
     patchEditorSuggest --> gfmSlugify : gfmSlugify + isGfmSlug
@@ -208,16 +214,16 @@ classDiagram
 | Module | Type | Responsibility |
 | --- | --- | --- |
 | `GfmHeadingLinksPluginImpl` | Plugin core | Owns `IndexCache` and `GfmSettings`; wires all patches in `onload`; collects cleanup functions for `onunload` |
-| `patchLinkClick` | Monkey-patch | Intercepts `workspace.openLinkText` to resolve GFM slugs on click; async resolution with HTML anchor support and manual scroll fallback |
+| `patchLinkClick` | Monkey-patch | Intercepts `workspace.openLinkText` to resolve GFM slugs on click; async resolution with HTML anchor support; includes `revealTargetInView` fallback for manual scroll + highlight |
 | `patchLinkHover` | Monkey-patch | Intercepts `workspace.trigger("hover-link")` for Page Preview; sync-only resolution (no disk I/O) to meet Obsidian's synchronous hover constraint |
-| `patchEditorSuggest` | Monkey-patch | Rewrites autocomplete heading suggestions to GFM slugs; handles duplicate headings, wikilink alias injection, and user prefix/suffix |
+| `patchEditorSuggest` | Monkey-patch | Rewrites autocomplete heading suggestions to GFM slugs via `selectSuggestion` wrapper; tags values with `_gfmOccurrence` using chooser probing (6 fallback paths); delegates to pure `resolveHeadingOccurrence()` for slug resolution; handles wikilink alias injection and user prefix/suffix |
 | `IndexCache` | Cache layer | Promise-based lazy cache (`Map<filePath, Promise<DocumentIndex>>`); concurrent requests share one computation; invalidated on file change/rename/delete |
-| `documentIndex` | Index builder | Merges Obsidian's heading metadata with HTML `<a id>` anchors into a slug→target lookup map |
-| `gfmSlugify` | Utility | GFM-compliant slug generation and detection (`isGfmSlug` guard) |
-| `resolveTarget` | Resolution engine | Five-stage pipeline (guard → decode → resolve file → index lookup → fallback); exists in async (click) and sync (hover) variants |
+| `documentIndex` | Index builder | Builds heading→slug lookup map from Obsidian's heading metadata. HTML anchor scanning moved to `htmlAnchorScanner` (TASK-1415) |
+| `htmlAnchorScanner` | HTML anchor parser | Regex-scans raw markdown for `<a id>` / `<a name>` tags; used only by IndexCache for async resolution |
+| `adapters` | Role-interface factories | Creates `IFileResolver`, `IMetadataReader`, `IVaultReader` adapters from Obsidian's `App`; also absorbed `isWikilinksEnabled` from deleted `vault-config.ts` |
+| `gfmSlugify` | Utility | GFM-compliant slug generation (`gfmSlugify`), collision resolution (`allocateUniqueSlug`), and detection (`isGfmSlug` guard). Affixes decorate display text only — the slug path is a clean pipe from `gfmSlugify` through resolution with no normalization layer |
+| `resolveTarget` | Resolution engine | Three-stage pipeline (resolve file → index lookup → fallback); exists in async (click, with HTML anchors via IndexCache) and sync (hover, metadata cache only) variants. Callers pre-filter with `isGfmSlug` — no guard stage in resolver |
 | `virtualBlock` | Injection utility | Temporarily inserts synthetic block IDs into `cache.blocks` so Obsidian's native renderer scrolls to GFM headings; auto-cleans after 1.5s |
-| `revealTarget` | Manual fallback | Direct DOM scroll + highlight for HTML anchors and cases where virtual block injection isn't viable |
-| `linkParse` | Utility | Normalizes raw slugs by stripping user-configured prefix/suffix and URL-decoding |
 | `settings` | Configuration | Plugin settings tab, defaults, and the `GfmSettings` interface (prefix, suffix, wikilink alias toggle) |
 | `debug` | Diagnostics | Single `DEBUG_ENABLED` boolean kill-switch; all logging flows through `debugLog(event, payload)` |
 
@@ -279,8 +285,7 @@ config:
 flowchart TD
     HOV["User hovers a link"] --> TRIG["<a href='../src/patch-link-hover.ts'>applyHoverPatch intercepts workspace.trigger</a>"]
     TRIG --> GUARD{"<a href='../src/gfm-slugify.ts'>isGfmSlug(slug)?</a>"}
-    GUARD -- Yes --> NORM["<a href='../src/link-parse.ts'>normalizeSlug (strip affixes)</a>"]
-    NORM --> TRES["<a href='../src/resolve-target.ts'>resolveGfmTargetSync (metadata cache only)</a>"]
+    GUARD -- Yes --> TRES["<a href='../src/resolve-target.ts'>resolveGfmTargetSync (metadata cache only)</a>"]
     TRES --> TSLUG{"Target found?"}
     TSLUG -- Heading --> TINJ["<a href='../src/virtual-block.ts'>injectVirtualBlock into cache.blocks</a>"]
     TINJ --> TMOD["<a href='../src/patch-link-hover.ts'>Rewrite payload.linktext to #^gfm-{slug}</a>"]
@@ -305,8 +310,7 @@ config:
 flowchart TD
     LC["User clicks a link"] --> LCOPEN["<a href='../src/patch-link-click.ts'>applyClickPatch intercepts openLinkText</a>"]
     LCOPEN --> PARSE["<a href='../src/patch-link-click.ts'>Parse linktext → notePath + slug</a>"]
-    PARSE --> NORM["<a href='../src/link-parse.ts'>normalizeSlug (strip affixes, URL-decode)</a>"]
-    NORM --> GUARD{"<a href='../src/gfm-slugify.ts'>isGfmSlug(slug)?</a>"}
+    PARSE --> GUARD{"<a href='../src/gfm-slugify.ts'>isGfmSlug(slug)?</a>"}
     GUARD -- Yes --> LRES["<a href='../src/resolve-target.ts'>resolveGfmTarget (async, full pipeline)</a>"]
     GUARD -- No --> PASSTHRU["Call originalOpenLinkText"]
     LRES --> LCACHE["<a href='../src/index-cache.ts'>IndexCache.get</a>"]
@@ -318,7 +322,7 @@ flowchart TD
     SCROLL --> DEL1["<a href='../src/virtual-block.ts'>Cleanup virtual block after 1.5s</a>"]
 
     LFOUND -- HTML Anchor --> LOPEN["Open file without hash"]
-    LOPEN --> LREV["<a href='../src/reveal-target.ts'>revealTargetInView (manual scroll + highlight)</a>"]
+    LOPEN --> LREV["revealTargetInView (manual scroll + highlight, in patch-link-click.ts)"]
 
     LFOUND -- No / Passthrough --> PASSTHRU
 ```
@@ -354,7 +358,7 @@ sequenceDiagram
     %% 2. Hovering the Link
     Note over User, Obsidian: 2. Link Preview Phase
     User->>Hover: Hovers over [[#my-heading]]
-    Hover->>Hover: normalizeSlug + isGfmSlug guard
+    Hover->>Hover: isGfmSlug guard
     Hover->>Resolver: resolveGfmTargetSync (sync, metadata cache only)
     Resolver-->>Hover: HeadingAnchorTarget
     Hover->>Obsidian: injectVirtualBlock into cache.blocks
@@ -367,7 +371,7 @@ sequenceDiagram
     Note over User, Obsidian: 3. Link Navigation Phase
     User->>Click: Clicks [[#my-heading]]
     Click->>Click: Parse linktext → notePath + slug
-    Click->>Click: normalizeSlug + isGfmSlug guard
+    Click->>Click: isGfmSlug guard
     Click->>Resolver: resolveGfmTarget (async, full pipeline)
 
     alt Cache Miss

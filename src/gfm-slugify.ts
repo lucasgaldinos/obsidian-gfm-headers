@@ -1,66 +1,7 @@
 /**
- * GFM (GitHub Flavored Markdown) Slugification Function.
+ * GFM (GitHub Flavored Markdown) Slugification, Link Parsing & Normalization.
  *
- * This module implements the exact heading-to-slug algorithm used by GitHub when rendering markdown files. Every heading in a GitHub README, issue, or wiki page gets an auto-generated `id` attribute that follows these rules.
- *
- * ## Why this matters for the plugin
- *
- * Obsidian uses its **own** slugging algorithm that is fundamentally different from GFM:
- *
- * | Feature | Obsidian (OFM) | GitHub (GFM) |
- * |---------|----------------|--------------|
- * | Case | Preserved | Lowercased |
- * | Spaces | Preserved | Replaced with `-` |
- * | Punctuation | Preserved (mostly) | Stripped |
- * | Unicode | Limited support | Full Unicode (via `\p{L}\p{N}`) |
- * | Underscores | Preserved | Preserved |
- *
- * This means a heading like `"My Heading: Part 1"` produces:
- * - Obsidian: `#My Heading: Part 1` (essentially raw text)
- * - GFM: `#my-heading-part-1` (transformed)
- *
- * Because this plugin's entire purpose is to make Obsidian understand GFM-style links, we need to be able to **generate** GFM slugs (for the editor suggest patch) and **look up** GFM slugs (for the document index). This function is the single source of truth for that transformation.
- *
- * ## The GFM specification (informal)
- *
- * GitHub's actual slugification algorithm is implemented in their closed-source renderer, but the community has reverse-engineered the rules through extensive testing. The authoritative reference is the `github-slugger` npm package and various community spec documents. The rules are:
- *
- * 1. **Lowercase** the entire string.
- * 2. **Remove** all punctuation characters except hyphens (`-`) and underscores (`_`).
- * 3. **Replace** any sequence of whitespace characters with a single hyphen (`-`).
- * 4. **Collapse** consecutive hyphens into a single hyphen.
- * 5. **Trim** leading and trailing hyphens.
- * 6. **Preserve** Unicode letters and numbers (including non-Latin scripts).
- *
- * ## The regex breakdown
- *
- * The implementation uses a chain of `.replace()` calls for clarity. Each step handles one transformation rule. Let's trace through an example:
- *
- * ```ts
- * gfmSlugify("  Héllo, World! How are you?  ")
- * ```
- *
- * Step-by-step:
- * ```
- * ".toLowerCase()"           → "  héllo, world! how are you?  "
- * ".replace(/[^\p{L}\p{N}\s\-_]/gu, '')" → "  héllo world how are you  "
- * ".trim()"                  → "héllo world how are you"
- * ".replace(/\s+/g, '-')"    → "héllo-world-how-are-you"
- * ".replace(/-+/g, '-')"     → "héllo-world-how-are-you" (no change, no consecutive hyphens)
- * ".replace(/^-+|-+$/g, '')" → "héllo-world-how-are-you" (no change, no leading/trailing hyphens)
- * ```
- *
- * Result: `"héllo-world-how-are-you"`
- *
- * ## Unicode support
- *
- * The regex uses `\p{L}` (any Unicode letter) and `\p{N}` (any Unicode number) with the `u` (unicode) flag. This means it correctly handles:
- * - CJK characters: 你好 → 你好 (preserved as-is, no spaces to replace)
- * - Cyrillic: Привет → привет (lowercased)
- * - Accented Latin: déjà → déjà (preserved)
- * - Arabic, Hebrew, Thai, etc.
- *
- * This is critical for international users who write documentation in non-English languages. GitHub itself supports this, so we must too.
+ * This module is the single source of truth for all slug-related operations: generation (gfmSlugify), collision resolution (allocateUniqueSlug), and detection (isGfmSlug).
  */
 
 /**
@@ -187,7 +128,7 @@ export function allocateUniqueSlug(
  * ## Why this is a shared function
  *
  * Previously this logic was duplicated verbatim in `resolve-target.ts` and
- * `patch-workspace.ts`. Extracting it into a single predicate ensures both
+ * `patch-link-hover.ts`. Extracting it into a single predicate ensures both
  * consumers stay in sync and satisfies the Open/Closed Principle — new guard
  * conditions only need to be added in one place.
  *

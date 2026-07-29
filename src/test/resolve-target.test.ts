@@ -31,9 +31,8 @@
  */
 
 import { describe, it, expect, vi } from "vitest";
-import { resolveGfmTarget, type GfmHeadingLinksPlugin } from "../resolve-target";
-import type { IndexCache } from "../index-cache";
-import type { DocumentIndex, AnchorTarget } from "../types";
+import { resolveGfmTarget } from "../resolve-target";
+import type { DocumentIndex, AnchorTarget, IFileResolver, IIndexProvider } from "../types";
 import { TFile } from "obsidian";
 
 /**
@@ -45,72 +44,48 @@ import { TFile } from "obsidian";
  */
 describe("resolveGfmTarget", () => {
     /**
-     * MOCK PLUGIN INSTANCE
+     * MOCK DEPENDENCIES
      *
-     * We create ONE mock plugin for the entire test suite. Individual tests
-     * use `vi.mocked()` to configure specific return values for specific
-     * test cases. Mock state is NOT reset between tests by default (we rely
-     * on `mockReturnValueOnce` to ensure each test gets its own configuration).
+     * We create ONE set of mocks for the entire test suite. Individual tests use `vi.mocked()` to configure specific return values for their scenario.
      *
      * Mock structure:
      * ```
-     * mockPlugin
-     * ├── app
-     * │   ├── vault
-     * │   │   └── getAbstractFileByPath: vi.fn()   — for same-file link resolution
-     * │   └── metadataCache
-     * │       └── getFirstLinkpathDest: vi.fn()     — for cross-file link resolution
-     * └── indexCache
-     *     └── get: vi.fn()                           — for document index lookup
+     * mockFiles        — IFileResolver (getAbstractFileByPath, getFirstLinkpathDest)
+     * mockIndexProvider — IIndexProvider (get → DocumentIndex)
      * ```
      *
      * Each mock function is a Vitest mock (`vi.fn()`) that returns `undefined`
      * by default. Tests call `mockReturnValueOnce()` or `mockResolvedValueOnce()`
      * to set specific return values for their scenario.
-     *
-     * >[!warning]
-     * >I don't know mock tests. Would like to learn more about it and how this mocking part work.
      */
-    const mockPlugin = {
-        app: {
-            vault: {
-                getAbstractFileByPath: vi.fn()
-            },
-            metadataCache: {
-                getFirstLinkpathDest: vi.fn()
-            }
-        },
-        indexCache: {
-            get: vi.fn()
-        } as unknown as IndexCache
-    } as unknown as GfmHeadingLinksPlugin;
+    const mockFiles: IFileResolver = {
+        getAbstractFileByPath: vi.fn(),
+        getFirstLinkpathDest: vi.fn()
+    };
+
+    const mockIndexProvider: IIndexProvider = {
+        get: vi.fn()
+    };
 
     /**
      * NON-GFM LINK DETECTION (PASSTHROUGH)
      *
-     * The resolution function must correctly identify links that are NOT GFM-formatted and return `{ type: "passthrough" }` so Obsidian's native handler can process them.
-     *
-     * This test verifies all five guard conditions:
-     *
-     * 1. **Uppercase in slug** — `"My-Heading"` has uppercase 'M' and 'H'. Obsidian preserves case, so uppercase = Obsidian format.
-     *
-     * 2. **URL encoding** — `"my%20heading"` contains `%20` (encoded space). GFM slugs should never need URL encoding since they only contain lowercase letters, numbers, hyphens, and underscores.
-     *
-     * 3. **Block reference** — `"^block-id"` starts with `^`, which is Obsidian's syntax for referencing a block (paragraph, list item, etc.). Never a GFM heading slug.
-     *
-     * 4. **Footnote reference** — `"[^footnote]"` starts with `[^`, which is markdown's footnote syntax. Never a GFM slug.
-     *
-     * 5. **Empty slug** — `""` means the link has no fragment at all (e.g., `[[Note]]` without `#`). Passthrough.
-     *
-     * All five should return `{ type: "passthrough" }` without calling any vault or cache methods (the guard runs first).
+     * The resolution pipeline no longer guards against non-GFM slugs — callers pre-filter with `isGfmSlug()`. Non-GFM slugs reaching the resolver will still passthrough naturally: the file resolves, the slug won't be in any GFM document index, and the fallback returns `{ type: "passthrough", file }`.
      */
     it("passes through native links (uppercase, encoded, block refs)", async () => {
-        // Each of these should be detected as non-GFM and passed through.
-        expect(await resolveGfmTarget(mockPlugin, "Note.md", "My-Heading", "")).toEqual({ type: "passthrough" });
-        expect(await resolveGfmTarget(mockPlugin, "Note.md", "my%20heading", "")).toEqual({ type: "passthrough" });
-        expect(await resolveGfmTarget(mockPlugin, "Note.md", "^block-id", "")).toEqual({ type: "passthrough" });
-        expect(await resolveGfmTarget(mockPlugin, "Note.md", "[^footnote]", "")).toEqual({ type: "passthrough" });
-        expect(await resolveGfmTarget(mockPlugin, "Note.md", "", "")).toEqual({ type: "passthrough" });
+        // Mock a file being found but the index containing only GFM slugs.
+        const file = new TFile();
+        file.path = "Note.md";
+        vi.mocked(mockFiles.getFirstLinkpathDest).mockReturnValue(file);
+        const index = new Map<string, AnchorTarget>();
+        vi.mocked(mockIndexProvider.get).mockResolvedValue(index);
+
+        // Non-GFM slugs → file found, not in index → passthrough with file.
+        expect(await resolveGfmTarget(mockFiles, mockIndexProvider, "Note.md", "My-Heading", "")).toEqual({ type: "passthrough", file });
+        expect(await resolveGfmTarget(mockFiles, mockIndexProvider, "Note.md", "my%20heading", "")).toEqual({ type: "passthrough", file });
+        expect(await resolveGfmTarget(mockFiles, mockIndexProvider, "Note.md", "^block-id", "")).toEqual({ type: "passthrough", file });
+        expect(await resolveGfmTarget(mockFiles, mockIndexProvider, "Note.md", "[^footnote]", "")).toEqual({ type: "passthrough", file });
+        expect(await resolveGfmTarget(mockFiles, mockIndexProvider, "Note.md", "", "")).toEqual({ type: "passthrough", file });
     });
 
     /**
@@ -122,9 +97,9 @@ describe("resolveGfmTarget", () => {
      */
     it("returns file-not-found when target file does not exist", async () => {
         // Simulate: Obsidian can't find "NonExistent.md" when resolving from "Source.md".
-        vi.mocked(mockPlugin.app.metadataCache.getFirstLinkpathDest).mockReturnValueOnce(null);
+        vi.mocked(mockFiles.getFirstLinkpathDest).mockReturnValueOnce(null);
 
-        const result = await resolveGfmTarget(mockPlugin, "NonExistent.md", "some-heading", "Source.md");
+        const result = await resolveGfmTarget(mockFiles, mockIndexProvider, "NonExistent.md", "some-heading", "Source.md");
 
         // Expect file-not-found with no target or file.
         expect(result).toEqual({ type: "file-not-found" });
@@ -149,7 +124,7 @@ describe("resolveGfmTarget", () => {
         const file = new TFile();
 
         // Configure mock: when asked for sourcePath, return our mock file.
-        vi.mocked(mockPlugin.app.vault.getAbstractFileByPath).mockReturnValueOnce(file);
+        vi.mocked(mockFiles.getAbstractFileByPath).mockReturnValueOnce(file);
 
         // Build a synthetic DocumentIndex containing one heading target.
         const mockIndex: DocumentIndex = new Map();
@@ -164,10 +139,10 @@ describe("resolveGfmTarget", () => {
         mockIndex.set("test", target);
 
         // Configure mock: when asked for the file's index, return our synthetic index.
-        vi.mocked(mockPlugin.indexCache.get).mockResolvedValueOnce(mockIndex);
+        vi.mocked(mockIndexProvider.get).mockResolvedValueOnce(mockIndex);
 
         // Resolve a same-file link (notePath = "").
-        const result = await resolveGfmTarget(mockPlugin, "", "test", "Source.md");
+        const result = await resolveGfmTarget(mockFiles, mockIndexProvider, "", "test", "Source.md");
 
         // Expect success with the correct file and target.
         expect(result).toEqual({ type: "success", file, target });
@@ -191,12 +166,12 @@ describe("resolveGfmTarget", () => {
         const file = new TFile();
 
         // Configure mock: file is found.
-        vi.mocked(mockPlugin.app.metadataCache.getFirstLinkpathDest).mockReturnValueOnce(file);
+        vi.mocked(mockFiles.getFirstLinkpathDest).mockReturnValueOnce(file);
 
         // Configure mock: the index is empty (no matching slug).
-        vi.mocked(mockPlugin.indexCache.get).mockResolvedValueOnce(new Map());
+        vi.mocked(mockIndexProvider.get).mockResolvedValueOnce(new Map());
 
-        const result = await resolveGfmTarget(mockPlugin, "Target.md", "unknown-slug", "Source.md");
+        const result = await resolveGfmTarget(mockFiles, mockIndexProvider, "Target.md", "unknown-slug", "Source.md");
 
         // Expect passthrough WITH the file (so Obsidian can at least open the file).
         expect(result).toEqual({ type: "passthrough", file });

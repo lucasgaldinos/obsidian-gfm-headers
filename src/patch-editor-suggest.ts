@@ -28,43 +28,17 @@
  *
  * The trickiest part of this module is resolving which specific heading occurrence the user selected when there are duplicate headings.
  *
- * Obsidian's autocomplete shows ALL headings, including duplicates (e.g., three headings all named "Introduction" at different positions). The dropdown displays them as separate items, but the `value` object only contains `{ heading: "Introduction", level: 1 }` — no line number, no way to distinguish them[^obs-1b].
+ * Obsidian's autocomplete shows ALL headings, including duplicates (e.g., three headings all named "Introduction" at different positions). The dropdown displays them as separate items, but the `value` object only contains `{ heading: "Introduction", level: 1 }` — no line number, no way to distinguish them.
  *
- * [^obs-1b]: >[!warning] This behavior should not be reserved for this extension only.
- *      >
- *      >This behavior should also have a toggle, so even withou the editor suggestion, there are resoved different paths.
+ * Our solution tags the value with `_gfmOccurrence` in the `selectSuggestion` wrapper by accessing `this.chooser.values` (confirmed by runtime probe, 2026-07-26) to find the selected item's index and count preceding identical headings. `resolveGfmSlug()` then reads this tag and matches the Nth occurrence in the file's heading cache.
  *
- * Our `resolveGfmSlug()` function solves this by:
- * 1. Finding the selected item's index in the dropdown array.
- * 2. Counting how many identical items appear BEFORE it.
- * 3. Using that count as the "occurrence index" when searching the file's heading cache.
- * 4. Matching the Nth occurrence in the cache to the Nth occurrence in the dropdown.
- *
- * This is fragile (depends on dropdown order matching cache order), but it's the best we can do without Obsidian exposing line numbers in its suggestion values.
+ * This is fragile (depends on `chooser.values` being an undocumented internal), but it's the best we can do without Obsidian exposing line numbers in its suggestion values.
  */
 
 import { gfmSlugify, allocateUniqueSlug } from "./gfm-slugify";
 import { debugLog } from "./debug";
-import { isWikilinksEnabled } from "./vault-config";
-import type { GfmHeadingLinksPlugin } from "./resolve-target";
-
-/**
- * Shape of the suggestion value object emitted by Obsidian's EditorSuggest.
- * Obsidian does not publicly type this — we define the subset we depend on.
- */
-interface SuggestionValue {
-    heading?: string;
-    level?: number;
-    subpath?: string;
-    file?: import("obsidian").TFile;
-    item?: {
-        heading?: string;
-        subpath?: string;
-        file?: import("obsidian").TFile;
-        alias?: string;
-    };
-    alias?: string;
-}
+import { isWikilinksEnabled } from "./adapters";
+import type { IEditorSuggestContext, SuggestionValue, EditorSuggestor, SuggestChooserInternal } from "./types";
 
 /**
  * Pure transformation pipeline for heading autocomplete suggestions.
@@ -84,15 +58,12 @@ interface SuggestionValue {
  *
  * @param suggestionValue - The suggestion object from Obsidian's EditorSuggest.
  * @param plugin - The plugin instance for settings and app access.
- * @param suggestInstance - The suggestor instance (for dropdown occurrence
- *                          matching in duplicate heading resolution).
  * @returns The mutated suggestionValue and a flag indicating whether the
  *          subpath was modified.
  */
 export function transformSuggestion(
     suggestionValue: SuggestionValue,
-    plugin: GfmHeadingLinksPlugin,
-    suggestInstance?: { chooser?: { values?: SuggestionValue[] } }
+    plugin: IEditorSuggestContext
 ): { suggestionValue: SuggestionValue; didModifySubpath: boolean } {
     if (!suggestionValue || typeof suggestionValue !== 'object') {
         return { suggestionValue, didModifySubpath: false };
@@ -110,7 +81,7 @@ export function transformSuggestion(
 
     // Step 2: GFM slug resolution — Case 1: Direct subpath
     if (typeof suggestionValue.subpath === 'string') {
-        const exactSlug = resolveGfmSlug(suggestionValue, plugin.app, suggestInstance);
+        const exactSlug = resolveGfmSlug(suggestionValue, plugin.app);
         if (exactSlug) {
             suggestionValue.subpath = exactSlug;
         } else {
@@ -118,6 +89,13 @@ export function transformSuggestion(
                 ? suggestionValue.subpath.substring(1)
                 : suggestionValue.subpath;
             suggestionValue.subpath = '#' + gfmSlugify(raw);
+            debugLog("suggest:fallback-direct", {
+                raw,
+                result: suggestionValue.subpath,
+                hasFile: !!suggestionValue.file,
+                hasHeading: typeof suggestionValue.heading === 'string',
+                hasLevel: typeof suggestionValue.level === 'number'
+            });
         }
         didModifySubpath = true;
     }
@@ -125,7 +103,7 @@ export function transformSuggestion(
     // Step 2: GFM slug resolution — Case 2: Nested item.subpath
     if (suggestionValue.item && typeof suggestionValue.item === 'object') {
         if (typeof suggestionValue.item.subpath === 'string') {
-            const exactSlug = resolveGfmSlug(suggestionValue.item, plugin.app, suggestInstance);
+            const exactSlug = resolveGfmSlug(suggestionValue.item, plugin.app);
             if (exactSlug) {
                 suggestionValue.item.subpath = exactSlug;
             } else {
@@ -133,6 +111,10 @@ export function transformSuggestion(
                     ? suggestionValue.item.subpath.substring(1)
                     : suggestionValue.item.subpath;
                 suggestionValue.item.subpath = '#' + gfmSlugify(raw);
+                debugLog("suggest:fallback-nested", {
+                    raw,
+                    result: suggestionValue.item.subpath
+                });
             }
             didModifySubpath = true;
         }
@@ -152,282 +134,186 @@ export function transformSuggestion(
         }
     }
 
-    // Step 4: Wikilink-aware editor suggestions (TASK-1001)
-    // When wikilinks are enabled, set the pipe-alias so Obsidian generates
-    // [[file#gfm-slug|Alias]] instead of just [[file#gfm-slug]].
-    if (isWikilinksEnabled(plugin.app.vault)) {
-        if (suggestionValue.heading) {
-            suggestionValue.alias = String(suggestionValue.heading);
-        }
-        if (suggestionValue.item?.heading) {
-            suggestionValue.item.alias = String(suggestionValue.item.heading);
-        }
-    }
-
     return { suggestionValue, didModifySubpath };
 }
 
 /**
- * Minimal interface for Obsidian's internal EditorSuggest instance.
+ * Resolves which GFM slug corresponds to the Nth occurrence of a heading in a file's cache.
  *
- * Obsidian does not publicly type its suggestor infrastructure. This interface
- * describes only the subset of properties accessed by `resolveGfmSlug()` for
- * dropdown occurrence matching. Property names are based on decompiled
- * Obsidian internals and may vary across versions — the runtime code handles
- * multiple possible shapes defensively.
+ * Pure function — takes heading cache + occurrence index, returns slug or null. No Obsidian runtime dependencies. Fully unit-testable.
+ *
+ * @param headings - The file's heading cache (from MetadataCache), ordered by line number.
+ * @param headingText - The raw heading text to match.
+ * @param level - The heading level (1-6) to disambiguate same-text different-level headings.
+ * @param occurrenceIndex - Which Nth occurrence (0-based) to resolve.
+ * @returns The complete GFM link fragment (e.g., `"#my-heading"` or `"#my-heading-1"`) or `null`.
  */
-interface EditorSuggestInstance {
-    chooser?: {
-        values?: SuggestionDropdownItem[];
-        items?: SuggestionDropdownItem[];
-        suggestions?: SuggestionDropdownItem[];
-    };
-    suggestions?: {
-        values?: SuggestionDropdownItem[];
-        items?: SuggestionDropdownItem[];
-        suggestions?: SuggestionDropdownItem[];
-    };
-}
-
-/** A single item in Obsidian's autocomplete dropdown — either a raw suggestion or wrapped. */
-type SuggestionDropdownItem = SuggestionValue | { item: SuggestionValue };
-
-/** Extracts the SuggestionValue from a dropdown item, unwrapping if necessary. */
-function unwrapDropdownItem(raw: SuggestionDropdownItem): SuggestionValue | undefined {
-    if (!raw) return undefined;
-    // Wrapper form: { item: SuggestionValue }
-    if ('item' in raw && raw.item) return raw.item;
-    // Raw form: SuggestionValue (already has heading/level/subpath)
-    return raw;
-}
-
-/**
- * Resolves a heading suggestion value to its exact GFM slug by matching the dropdown position to the Nth occurrence of that heading in the file.
- *
- * ## The duplicate heading problem
- *
- * Consider a file with three "Introduction" headings at lines 10, 50, and 100. Obsidian's autocomplete shows three identical-looking entries. When the user picks the second one (line 50), we need to generate `introduction-1` (the GFM collision suffix), not just `introduction`.
- *
- * But the suggestion `value` object has no line number — just `heading` text and `level`. We need to figure out WHICH "Introduction" was picked.
- *
- * ## The solution (fragile but functional)
- *
- * We access the suggestor's internal `chooser` object (which manages the dropdown UI) and find the index of the selected item in its `values` array. Then we count how many identical items (same heading text + level) appear before it. This count becomes the "occurrence index."
- *
- * Then we iterate the file's heading cache (which IS ordered by line number), find matching headings, and return the slug for the Nth match where N equals the occurrence index.
- *
- * ## Why this is fragile
- *
- * - We access private/internal properties (`chooser.values`) that Obsidian could change in any update.
- * - The dropdown order might not always match cache order (though in practice it does).
- * - The `suggestionsArray.findIndex()` call relies on object identity or deep equality, which may not work if Obsidian creates new wrapper objects.
- *
- * The fallback (if occurrence matching fails) is `gfmSlugify(rawHeading)`, which produces the base slug without collision suffix. This is usually correct for non-duplicate headings.[^obs-2b]
- *
- * [^obs-2b]: How can we mitigate those?
- *
- * @param value - The suggestion value object from Obsidian's autocomplete.
- *                Expected shape: `{ heading: string, level: number, file: TFile }`.
- * @param app - The Obsidian App instance, used to access metadataCache.
- * @param suggestInstance - The suggestor instance (optional). Its `chooser`
- *                          property is used to find the selected item's position
- *                          in the dropdown for duplicate resolution.
- * @returns The complete GFM link fragment (e.g., `"#my-heading"` or
- *          `"#my-heading-1"`) or `null` if resolution fails.
- */
-function resolveGfmSlug(
-    value: SuggestionValue,
-    app: import("obsidian").App,
-    suggestInstance?: EditorSuggestInstance
+export function resolveHeadingOccurrence(
+    headings: import("obsidian").HeadingCache[],
+    headingText: string,
+    level: number,
+    occurrenceIndex: number
 ): string | null {
-    // GUARD: Validate that the value has the expected shape.
-    // If any required property is missing, we can't resolve — return null
-    // and let the caller fall back to simple gfmSlugify().
-    if (!value || typeof value.heading !== 'string' || typeof value.level !== 'number' || !value.file) {
-        return null;
-    }
-
-    // Get the file's heading cache from Obsidian's metadata system.
-    // This is ordered by line number, which is crucial for occurrence matching.
-    const cache = app.metadataCache.getFileCache(value.file);
-    if (!cache || !cache.headings) {
-        return null;
-    }
-
-    // ─── STEP 1: Determine which occurrence in the dropdown this value is ───
-    let occurrenceIndex = 0;
-    try {
-        if (suggestInstance) {
-            // The suggestor's internal "chooser" manages the dropdown UI.
-            // We need to access its values array to find our position.
-            // Different Obsidian versions may use different property names,
-            // so we try several common ones.
-            const chooser = suggestInstance.chooser || suggestInstance.suggestions;
-            const suggestionsArray = chooser?.values || chooser?.items || chooser?.suggestions;
-
-            if (Array.isArray(suggestionsArray)) {
-                // Find the index of the currently selected item in the dropdown array.
-                // The selected item may be wrapped (e.g., `{ item: value }`) or unwrapped,
-                // so we check both `s === value` and `s.item === value`.
-                const selectedIndex = suggestionsArray.findIndex(
-                    (s) => s === value || ('item' in s && s.item === value)
-                );
-
-                if (selectedIndex !== -1) {
-                    for (let i = 0; i < selectedIndex; i++) {
-                        const entry = unwrapDropdownItem(suggestionsArray[i]);
-                        if (entry &&
-                            entry.heading === value.heading &&
-                            entry.level === value.level) {
-                            occurrenceIndex++;
-                        }
-                    }
-                }
-            }
-        }
-    } catch(e) {
-        // If anything goes wrong accessing internal properties (which can happen
-        // when Obsidian updates its private API), log a warning and fall through
-        // with occurrenceIndex = 0 (first occurrence).
-        console.warn("[GFM Heading Links] Could not determine dropdown occurrence", e);
-    }
-
-    // ─── STEP 2: Iterate the file cache and find the Nth matching heading ───
-    // Uses allocateUniqueSlug() from gfm-slugify.ts — the same collision
-    // resolver used by buildDocumentIndex, guaranteeing consistent slugs.
     const usedSlugs = new Set<string>();
     let matchedOccurrences = 0;
 
-    for (const heading of cache.headings) {
+    for (const heading of headings) {
         const baseSlug = gfmSlugify(heading.heading);
         const finalSlug = allocateUniqueSlug(baseSlug, usedSlugs);
         usedSlugs.add(finalSlug);
 
-        // Check if this heading matches the selected one (same text AND level).
-        // Using both heading text and level prevents false matches when two
-        // headings with the same text have different levels (e.g., # Intro vs ## Intro).
-        if (heading.heading === value.heading && heading.level === value.level) {
+        if (heading.heading === headingText && heading.level === level) {
             if (matchedOccurrences === occurrenceIndex) {
-                // Found it! Return the complete link fragment with '#' prefix.
                 return '#' + finalSlug;
             }
             matchedOccurrences++;
         }
     }
 
-    // If we exhaust the cache without finding a match, something went wrong
-    // (e.g., the dropdown showed a heading that's no longer in the file).
-    // Return null and let the caller fall back to simple slugification.
+    // If we exhaust the cache without finding a match, something went wrong (e.g., the dropdown showed a heading that's no longer in the file). Return null and let the caller fall back to simple slugification.
     return null;
 }
 
 /**
- * Monkey-patches Obsidian's native EditorSuggest system to inject GFM slugs when users select heading suggestions from the autocomplete dropdown.
+ * Resolves a heading suggestion value to its exact GFM slug.
  *
- * ## How monkey-patching works here
+ * Thin wrapper around {@link resolveHeadingOccurrence} — reads `_gfmOccurrence` from the suggestion value (tagged by `selectSuggestion`), fetches the file's heading cache, and delegates.
  *
- * 1. We access `workspace.editorSuggest.suggests` — an internal array of all registered suggestor instances (file suggestor, heading suggestor, etc.).
- *
- * 2. For each suggestor that has a `selectSuggestion` method, we save a reference to the original method, then replace it with our wrapper.
- *
- * 3. Our wrapper inspects the `value` argument. If it looks like a heading suggestion (has `subpath` or nested `item.subpath`), we mutate the `subpath` to use the GFM slug format.
- *
- * 4. We then call the original method with the mutated value. Obsidian's native logic handles the actual text insertion — it just gets our modified text instead of the original.
- *
- * 5. The cleanup function (returned) restores all original methods when the plugin is unloaded.
- *
- * ## What we look for in the value object
- *
- * Obsidian's suggestion values have different shapes depending on the suggestor type. We handle two cases:
- *
- * **Case 1 — Direct properties (heading suggestor):**
- * ```ts
- * value = {
- *   heading: "My Heading",
- *   level: 1,
- *   file: TFile,
- *   subpath: "#My Heading"  // ← we rewrite this to "#my-heading"
- * }
- * ```
- *
- * **Case 2 — Nested item (generic suggestor):**
- * ```ts
- * value = {
- *   item: {
- *     heading: "My Heading",
- *     level: 1,
- *     subpath: "#My Heading"  // ← we rewrite this
- *   }
- * }
- * ```
- *
- * ## The two resolution strategies
- *
- * We try resolution in this priority order:
- *
- * 1. **`resolveGfmSlug()`** — The precise approach. Matches the dropdown position to the file's heading cache to get the exact slug with correct collision suffix. Used when the suggestor instance is available.
- *
- * 2. **`gfmSlugify()` fallback** — The simple approach. Directly slugifies the heading text. Correct for non-duplicate headings, but may miss the collision suffix for duplicates.
- *
- * @param plugin - The main GfmHeadingLinksPlugin instance, providing access
- *                 to `app.workspace.editorSuggest.suggests`.
- * @returns A cleanup function that restores all original `selectSuggestion`
- *          methods. Returns a no-op function if the suggests array is not found.
+ * @param value - The suggestion value, expected to have `_gfmOccurrence` set by selectSuggestion.
+ * @param app - The Obsidian App instance.
+ * @returns The complete GFM link fragment or `null` if resolution fails.
  */
-export function applyEditorSuggestPatches(plugin: GfmHeadingLinksPlugin): () => void {
-    // Access Obsidian's internal editor suggest registry.
-    // This is an undocumented internal API not exposed in Obsidian's public types.
-    const suggests = (plugin.app.workspace as {
-        editorSuggest?: {
-            suggests?: Array<{
-                selectSuggestion?: (value: SuggestionValue, evt: KeyboardEvent | MouseEvent) => void
-            }>
-        }
-    }).editorSuggest?.suggests;
-
-    // GUARD: If we can't find the suggests array (e.g., Obsidian changed its
-    // internal API), bail out gracefully. The plugin will still work for
-    // link clicks and hovers — only autocomplete slug rewriting will be disabled.
-    if (!Array.isArray(suggests)) {
-        console.warn("[GFM Heading Links] Could not find editor suggests array");
-        return () => {}; // No-op cleanup
+function resolveGfmSlug(
+    value: SuggestionValue,
+    app: import("obsidian").App
+): string | null {
+    if (!value || typeof value.heading !== 'string' || typeof value.level !== 'number' || !value.file) {
+        return null;
     }
 
-    // We don't try to identify a specific "link suggestor" by class name because
-    // Obsidian's internal class names are obfuscated and may change.
-    // Instead, we patch ALL suggestors that have a selectSuggestion method.
-    // If a suggestor doesn't deal with headings, our value inspection will
-    // simply find nothing to mutate and pass through unchanged.
+    const cache = app.metadataCache.getFileCache(value.file);
+    if (!cache || !cache.headings) {
+        return null;
+    }
+
+    const occurrenceIndex = (value as Record<string, unknown>)._gfmOccurrence as number ?? 0;
+    return resolveHeadingOccurrence(cache.headings, value.heading, value.level, occurrenceIndex);
+}
+
+/**
+ * Monkey-patches Obsidian's native EditorSuggest system to inject GFM slugs.
+ *
+ * ## Architecture
+ *
+ * Obsidian uses a **single unified EditorSuggest** (constructor 't') for all autocomplete. We wrap one method:
+ *
+ * **`selectSuggestion`** — Tags the value with `_gfmOccurrence` using `chooser.values || chooser.items || chooser.suggestions || suggestions.values || ...` (6 fallback paths, matching what the old working code probed), then delegates to `transformSuggestion` → `resolveGfmSlug` to rewrite the slug.
+ *
+ * ```text
+ * selectSuggestion(value) → tag _gfmOccurrence via chooser.values.indexOf
+ *        ↓
+ * transformSuggestion(value) → resolveGfmSlug(value)
+ *        ↓
+ * resolveGfmSlug → reads _gfmOccurrence → matches Nth cache heading
+ *        ↓
+ * Fallback: gfmSlugify(rawHeading) — base slug
+ * ```
+ */
+export function applyEditorSuggestPatches(plugin: IEditorSuggestContext): () => void {
+    // Access Obsidian's internal editor suggest registry. This is an undocumented internal API not exposed in Obsidian's public types.
+    const suggests = (plugin.app.workspace as {
+        editorSuggest?: { suggests?: EditorSuggestor[] }
+    }).editorSuggest?.suggests;
+
+    // GUARD: If we can't find the suggests array (e.g., Obsidian changed its internal API), bail out gracefully. The plugin will still work for link clicks and hovers — only autocomplete slug rewriting will be disabled.
+    if (!Array.isArray(suggests)) {
+        console.warn("[GFM Heading Links] Could not find editor suggests array");
+        return () => {};
+    }
+
     const unpatchers: (() => void)[] = [];
 
-    for (const suggest of suggests) {
-        // Only patch suggestors that actually have a selectSuggestion method.
-        // Some suggestor objects might be configuration or metadata, not actual suggestors.
-        if (typeof suggest.selectSuggestion === "function") {
-            // Save a reference to the original method.
-            // This is the core of the monkey-patching pattern:
-            // 1. Save original
-            // 2. Replace with wrapper
-            // 3. Cleanup restores original
-            const originalSelectSuggestion = suggest.selectSuggestion;
+    for (let i = 0; i < suggests.length; i++) {
+        const suggest = suggests[i];
 
-            // Replace with our wrapper function.
-            // We use a regular function (not arrow) so `this` refers to the suggestor
-            // instance when the original method is called.
-            suggest.selectSuggestion = function(suggestionValue: SuggestionValue, evt: KeyboardEvent | MouseEvent) {
+        if (typeof suggest.selectSuggestion === "function") {
+            const originalSelect = suggest.selectSuggestion;
+
+            suggest.selectSuggestion = function (suggestionValue: SuggestionValue, evt: KeyboardEvent | MouseEvent) {
                 try {
-                    debugLog("suggest:selected", { heading: suggestionValue?.heading, level: suggestionValue?.level });
-                    const result = transformSuggestion(suggestionValue, plugin, this as unknown as EditorSuggestInstance);
+                    // ─── Tag occurrence index using chooser.values: single property, holds dropdown items in display order. Identity match via indexOf. ───
+                    if (suggestionValue && typeof suggestionValue.heading === 'string') {
+
+                        // chooser.values is the primary path, but some Obsidian versions store the array at suggestor.suggestions.values. `chooser` exists but may be empty at selectSuggestion time — fall back to suggestor.suggestions when needed.
+                        const self = this as Record<string, unknown>;
+                        const chooser = self.chooser as SuggestChooserInternal | undefined;
+                        const suggestionsObj = self.suggestions as SuggestChooserInternal | undefined;
+                        const values = chooser?.values || chooser?.items || chooser?.suggestions
+                            || suggestionsObj?.values || suggestionsObj?.items || suggestionsObj?.suggestions;
+
+                        if (Array.isArray(values)) {
+                            // findIndex with both identity and wrapped comparison. Obsidian wraps values as { item: value } inside chooser.values, so a bare indexOf(value) fails — must check both forms.
+                            const idx = values.findIndex(
+                                (s) => s === suggestionValue || ('item' in s && (s as { item: unknown }).item === suggestionValue)
+                            );
+
+                            if (idx !== -1) {
+                                let occurrence = 0;
+                                for (let j = 0; j < idx; j++) {
+                                    const raw = values[j];
+                                    // Unwrap: Obsidian wraps values as { item: value } in chooser.values
+                                    const v: SuggestionValue | undefined =
+                                        raw && 'item' in raw && (raw as { item: SuggestionValue }).item
+                                            ? (raw as { item: SuggestionValue }).item
+                                            : raw;
+                                    if (v && v.heading === suggestionValue.heading &&
+                                        v.level === suggestionValue.level) {
+                                        occurrence++;
+                                    }
+                                }
+                                (suggestionValue as Record<string, unknown>)._gfmOccurrence = occurrence;
+                                debugLog("suggest:tagged", {
+                                    heading: suggestionValue.heading,
+                                    level: suggestionValue.level,
+                                    occurrence,
+                                    dropdownIndex: idx
+                                });
+                            } else {
+                                debugLog("suggest:no-match", {
+                                    heading: suggestionValue.heading,
+                                    level: suggestionValue.level,
+                                    valuesLength: values.length
+                                });
+                            }
+                        } else {
+                            debugLog("suggest:no-values", {
+                                heading: suggestionValue.heading,
+                                hasChooser: !!chooser,
+                                hasSuggestionsObj: !!suggestionsObj,
+                                chooserKeys: chooser ? Object.keys(chooser) : [],
+                                suggestionsKeys: suggestionsObj ? Object.keys(suggestionsObj) : []
+                            });
+                        }
+                    }
+
+                    debugLog("suggest:selected", {
+                        heading: suggestionValue?.heading,
+                        level: suggestionValue?.level,
+                        occurrence: (suggestionValue as Record<string, unknown>)?._gfmOccurrence
+                    });
+                    const result = transformSuggestion(suggestionValue, plugin);
                     suggestionValue = result.suggestionValue;
                     if (result.didModifySubpath) {
-                        debugLog("suggest:mutated", { subpath: suggestionValue?.subpath || suggestionValue?.item?.subpath });
+                        debugLog("suggest:mutated", {
+                            subpath: suggestionValue?.subpath || suggestionValue?.item?.subpath
+                        });
                     }
                 } catch (e) {
                     console.error("[GFM Heading Links] Error in editorSuggest patch:", e);
                 }
 
                 // Let Obsidian insert the link text first
-                originalSelectSuggestion.call(this, suggestionValue, evt);
+                originalSelect.call(this, suggestionValue, evt);
 
                 // TASK-1001: For wikilinks, inject |Heading alias after insertion
                 // Uses workspace.activeEditor since suggestor context has no editor.
@@ -446,13 +332,10 @@ export function applyEditorSuggestPatches(plugin: GfmHeadingLinksPlugin): () => 
             };
 
             // Push a cleanup function that restores this suggestor's original method. When the plugin is unloaded, we iterate these and undo all patches.
-            unpatchers.push(() => {
-                suggest.selectSuggestion = originalSelectSuggestion;
-            });
+            unpatchers.push(() => { suggest.selectSuggestion = originalSelect; });
         }
     }
 
-    // Return the master cleanup function. When called, it restores ALL patched suggestors to their original state.
     return () => {
         for (const unpatch of unpatchers) unpatch();
     };

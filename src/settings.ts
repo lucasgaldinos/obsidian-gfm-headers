@@ -1,28 +1,19 @@
 /**
  * Plugin Settings — User-Customizable Link Affixes.
  *
- * Provides a settings tab in Obsidian's settings UI that allows users to
- * configure a prefix and suffix character to be prepended/appended to GFM
- * heading links during autocomplete. These affixes are purely cosmetic —
- * they are stripped during slug resolution so navigation still works.
+ * Provides a settings tab in Obsidian's settings UI that allows users to configure a prefix and suffix character to be prepended/appended to GFM heading links during autocomplete. These affixes are purely cosmetic — they are stripped during slug resolution so navigation still works.
  *
  * ## Settings
  *
- * - **prefix** (string, default `""`): Character prepended to the GFM slug
- *   in autocomplete output. Example: `"§"` → `[[Note#§my-heading]]`.
- * - **suffix** (string, default `""`): Character appended to the GFM slug
- *   in autocomplete output. Example: `"¶"` → `[[Note#my-heading¶]]`.
+ * - **prefix** (string, default `""`): Character prepended to the heading display text in autocomplete output. Example: `"§"` → `[[Note#my-heading|§My Heading]]`.
+ * - **suffix** (string, default `""`): Character appended to the heading display text in autocomplete output. Example: `"¶"` → `[[Note#my-heading|My Heading¶]]`.
  *
  * ## Storage
  *
- * Settings are persisted via Obsidian's `loadData()`/`saveData()` mechanism,
- * which stores a JSON object in the plugin's data directory. The plugin
- * instance exposes settings via `plugin.settings` for access by the editor
- * suggest patch and the slug resolution pipeline.
+ * Settings are persisted via Obsidian's `loadData()`/`saveData()` mechanism, which stores a JSON object in the plugin's data directory. The plugin instance exposes settings via `plugin.settings` for access by the editor suggest patch and the slug resolution pipeline.
  */
 
 import { PluginSettingTab, Setting, App } from "obsidian";
-import type GfmHeadingLinksPluginImpl from "../main";
 
 /**
  * Serializable settings interface persisted via loadData()/saveData().
@@ -40,19 +31,27 @@ export const DEFAULT_SETTINGS: GfmSettings = {
 };
 
 /**
- * Obsidian settings tab with dual support for declarative API (1.13.0+)
- * and legacy imperative API (< 1.13.0).
+ * What the settings tab actually needs from the plugin instance. Satisfied structurally — no import from main.ts needed.
+ */
+interface IPluginSettingsHost {
+    settings: GfmSettings;
+    saveSettings(): Promise<void>;
+}
+
+/**
+ * Obsidian settings tab with dual support for declarative API (1.13.0+) and legacy imperative API (< 1.13.0).
  *
  * - On Obsidian 1.13.0+, `getSettingDefinitions()` is called and `display()` is skipped.
  * - On older versions, `display()` runs as it always has.
- *
- * TASK-1013: Path B (dual support).
  */
 export class GfmSettingsTab extends PluginSettingTab {
-    plugin: GfmHeadingLinksPluginImpl;
+    declare plugin: IPluginSettingsHost;
 
-    constructor(app: App, plugin: GfmHeadingLinksPluginImpl) {
-        super(app, plugin);
+    constructor(app: App, plugin: IPluginSettingsHost) {
+        // PluginSettingTab's constructor expects Plugin, but we only need
+        // settings + saveSettings. The caller (main.ts) always passes a real
+        // Plugin instance that satisfies both.
+        super(app, plugin as unknown as import("obsidian").Plugin);
         this.plugin = plugin;
     }
 
@@ -61,7 +60,7 @@ export class GfmSettingsTab extends PluginSettingTab {
         return [
             {
                 name: "Link prefix",
-                desc: "Character prepended to the GFM slug during autocomplete. Leave empty for no prefix.",
+                desc: "Character prepended to the heading display text during autocomplete. Leave empty for no prefix.",
                 control: {
                     type: "text" as const,
                     key: "prefix" as const,
@@ -70,7 +69,7 @@ export class GfmSettingsTab extends PluginSettingTab {
             },
             {
                 name: "Link suffix",
-                desc: "Character appended to the GFM slug during autocomplete. Leave empty for no suffix.",
+                desc: "Character appended to the heading display text during autocomplete. Leave empty for no suffix.",
                 control: {
                     type: "text" as const,
                     key: "suffix" as const,
