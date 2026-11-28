@@ -17,7 +17,17 @@ The format is based on [Keep a Changelog][keepachangelog], and this project adhe
 [keepachangelog]: https://keepachangelog.com/en/1.1.0/
 [semver]: https://semver.org/spec/v2.0.0.html
 
-## [1.5.0 Unreleased][]
+## [1.6.0 Unreleased][]
+
+### Added
+
+### Changed
+
+### Removed
+
+### Fixed
+
+## [1.5.0][] — 2026-11-27
 
 ### Changed
 
@@ -217,6 +227,7 @@ The format is based on [Keep a Changelog][keepachangelog], and this project adhe
 - Reading-view fallback via `MutationObserver` for dynamically-added `.internal-link` elements.
 - Editing-mode (Source & Live Preview) link interception via a CM6 `ViewPlugin.fromClass` extension that captures mousedown events.
 
+[1.5.0]: https://github.com/lucasgaldinos/obsidian-gfm-headers/releases/tag/1.5.0
 [1.4.0]: https://github.com/lucasgaldinos/obsidian-gfm-headers/releases/tag/1.4.0
 [1.3.8]: https://github.com/lucasgaldinos/obsidian-gfm-headers/releases/tag/1.3.8
 [1.3.1]: https://github.com/lucasgaldinos/obsidian-gfm-headers/releases/tag/1.3.1
