@@ -4,7 +4,7 @@
  * Extracted from `document-index.ts` per TASK-1415 (SRP: separate heading indexing from HTML anchor scanning). Used only by `IndexCache` when building the full document index for async resolution (click navigation). The sync hover path skips HTML anchors entirely.
  */
 
-import type { HtmlAnchorTarget } from "./types";
+import type { HtmlAnchorTarget } from "../types";
 
 /**
  * Scans raw markdown file content for HTML anchor elements.

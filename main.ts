@@ -1,10 +1,10 @@
 import { Plugin, TFile } from "obsidian";
-import { applyClickPatch } from "./src/patch-link-click";
-import { applyHoverPatch } from "./src/patch-link-hover";
-import { applyEditorSuggestPatches } from "./src/patch-editor-suggest";
-import { GfmSettingsTab, DEFAULT_SETTINGS, type GfmSettings } from "./src/settings";
-import { IndexCache } from "./src/index-cache";
-import { createMetadataReader, createVaultReader } from "./src/adapters";
+import { applyClickPatch } from "./src/patches/link-click";
+import { applyHoverPatch } from "./src/patches/link-hover";
+import { applyEditorSuggestPatches } from "./src/patches/editor-suggest";
+import { GfmSettingsTab, DEFAULT_SETTINGS, type GfmSettings } from "./src/settings/settings";
+import { IndexCache } from "./src/core/index-cache";
+import { createMetadataReader, createVaultReader } from "./src/support/adapters";
 
 /**
  * Main plugin class for GFM Heading Links.

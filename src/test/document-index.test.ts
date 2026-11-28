@@ -23,8 +23,8 @@
 
 import { describe, it, expect } from "vitest";
 import type { HeadingCache } from "obsidian";
-import { buildDocumentIndex } from "../document-index";
-import { scanHtmlAnchors } from "../html-anchor-scanner";
+import { buildDocumentIndex } from "../core/document-index";
+import { scanHtmlAnchors } from "../core/html-anchors";
 
 /**
  * Test suite for `buildDocumentIndex` — the heading-to-index function.

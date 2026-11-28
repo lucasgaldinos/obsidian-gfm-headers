@@ -25,7 +25,7 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { gfmSlugify, isGfmSlug } from "../gfm-slugify";
+import { gfmSlugify, isGfmSlug } from "../core/slugify";
 
 /**
  * Test suite for the `gfmSlugify` function.

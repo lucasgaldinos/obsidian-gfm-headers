@@ -127,8 +127,8 @@ export function allocateUniqueSlug(
  *
  * ## Why this is a shared function
  *
- * Previously this logic was duplicated verbatim in `resolve-target.ts` and
- * `patch-link-hover.ts`. Extracting it into a single predicate ensures both
+ * Previously this logic was duplicated verbatim in `core/resolve-target.ts` and
+ * `patches/link-hover.ts`. Extracting it into a single predicate ensures both
  * consumers stay in sync and satisfies the Open/Closed Principle — new guard
  * conditions only need to be added in one place.
  *

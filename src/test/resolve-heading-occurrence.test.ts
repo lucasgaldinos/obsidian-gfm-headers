@@ -13,7 +13,7 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { resolveHeadingOccurrence } from "../patch-editor-suggest";
+import { resolveHeadingOccurrence } from "../patches/editor-suggest";
 import type { HeadingCache } from "obsidian";
 
 /** Minimal mock heading: only heading + level, cast to satisfy HeadingCache. */

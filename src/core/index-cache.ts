@@ -36,9 +36,9 @@
  */
 
 import type { TFile } from "obsidian";
-import type { DocumentIndex, IMetadataReader, IVaultReader } from "./types";
+import type { DocumentIndex, IMetadataReader, IVaultReader } from "../types";
 import { buildDocumentIndex } from "./document-index";
-import { scanHtmlAnchors } from "./html-anchor-scanner";
+import { scanHtmlAnchors } from "./html-anchors";
 
 /**
  * Central cache for document indices across the vault.
