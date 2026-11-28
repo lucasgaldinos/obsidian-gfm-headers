@@ -13,7 +13,7 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { resolveHeadingOccurrence } from "../patch-editor-suggest";
+import { resolveHeadingOccurrence } from "../patches/editor-suggest";
 import type { HeadingCache } from "obsidian";
 
 /** Minimal mock heading: only heading + level, cast to satisfy HeadingCache. */
@@ -165,6 +165,23 @@ describe("resolveHeadingOccurrence", () => {
             ];
             expect(resolveHeadingOccurrence(headings, "Café", 1, 0)).toBe("#café");
             expect(resolveHeadingOccurrence(headings, "Café", 1, 1)).toBe("#café-1");
+        });
+
+        it("preserves consecutive hyphens in autocomplete slugs (issue #2)", () => {
+            const headings = [
+                h("4. Conclusions / Recommendations", 2),
+                h("4. Conclusions / Recommendations", 2),
+                h("SEC-3: TLSv1.0 Allowed as Fallback - HIGH", 2),
+                h("Plans (PLAN- files)", 2),
+            ];
+            expect(resolveHeadingOccurrence(headings, "4. Conclusions / Recommendations", 2, 0))
+                .toBe("#4-conclusions--recommendations");
+            expect(resolveHeadingOccurrence(headings, "4. Conclusions / Recommendations", 2, 1))
+                .toBe("#4-conclusions--recommendations-1");
+            expect(resolveHeadingOccurrence(headings, "SEC-3: TLSv1.0 Allowed as Fallback - HIGH", 2, 0))
+                .toBe("#sec-3-tlsv10-allowed-as-fallback---high");
+            expect(resolveHeadingOccurrence(headings, "Plans (PLAN- files)", 2, 0))
+                .toBe("#plans-plan--files");
         });
     });
 });

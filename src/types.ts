@@ -231,9 +231,9 @@ export interface ResolutionResult {
 *
 * These types describe Obsidian's internal data shapes that are NOT part of the public API. Confirmed via runtime probing (2026-07-26). If anything breaks after an Obsidian update, audit this section first.
 *
-* Used by: patch-editor-suggest.ts, patch-link-click.ts
+* Used by: patches/editor-suggest.ts, patches/link-click.ts
 *
-* ─── EditorSuggest autocomplete (patch-editor-suggest.ts) ───
+* ─── EditorSuggest autocomplete (patches/editor-suggest.ts) ───
 */
 
 /**
@@ -282,7 +282,7 @@ export interface SuggestChooserInternal {
     suggestions?: SuggestionDropdownItem[];
 }
 
-// ─── Editor scrolling (patch-link-click.ts) ───
+// ─── Editor scrolling (patches/link-click.ts) ───
 
 /**
  * Shape of `MarkdownView.currentMode` with the undocumented `applyScroll` overload that accepts `{ highlight, center }` options.

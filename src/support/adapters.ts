@@ -14,14 +14,12 @@
  */
 
 import type { App, Vault } from "obsidian";
-import type { IFileResolver, IMetadataReader, IVaultReader } from "./types";
+import type { IFileResolver, IMetadataReader, IVaultReader } from "../types";
 
 /**
- * Creates an `IFileResolver` adapter backed by Obsidian's Vault and
- * MetadataCache.
+ * Creates an `IFileResolver` adapter backed by Obsidian's Vault and MetadataCache.
  *
- * Used by both click navigation and hover preview to resolve note paths
- * and wikilink linkpaths to concrete `TFile`/`TAbstractFile` objects.
+ * Used by both click navigation and hover preview to resolve note paths and wikilink linkpaths to concrete `TFile`/`TAbstractFile` objects.
  */
 export function createFileResolver(app: App): IFileResolver {
     return {
@@ -34,9 +32,7 @@ export function createFileResolver(app: App): IFileResolver {
 /**
  * Creates an `IMetadataReader` adapter backed by Obsidian's MetadataCache.
  *
- * Used by `resolveGfmTargetSync` (hover preview), `IndexCache` constructor,
- * and anywhere else that needs read-only access to Obsidian's cached
- * file metadata without depending on the full `App` object.
+ * Used by `resolveGfmTargetSync` (hover preview), `IndexCache` constructor, and anywhere else that needs read-only access to Obsidian's cached file metadata without depending on the full `App` object.
  */
 export function createMetadataReader(app: App): IMetadataReader {
     return {
@@ -60,9 +56,7 @@ export function createVaultReader(app: App): IVaultReader {
 /**
  * Retrieves a user configuration value from Obsidian's internal vault config.
  *
- * This is an intentional escape hatch — Obsidian does not provide a public
- * API for reading vault-level settings. The `getConfig` method exists on the
- * Vault prototype but is absent from the TypeScript declarations.
+ * This is an intentional escape hatch — Obsidian does not provide a public API for reading vault-level settings. The `getConfig` method exists on the Vault prototype but is absent from the TypeScript declarations.
  *
  * @param vault - The plugin's Vault instance (`plugin.app.vault`).
  * @param key - The configuration key (e.g., `"useMarkdownLinks"`).
@@ -73,11 +67,9 @@ export function getVaultConfig(vault: Vault, key: string): unknown {
 }
 
 /**
- * Returns whether the user has enabled wikilinks (`[[link]]`) in Obsidian
- * settings. When false, the user prefers markdown links (`[text](url)`).
+ * Returns whether the user has enabled wikilinks (`[[link]]`) in Obsidian settings. When false, the user prefers markdown links (`[text](url)`).
  *
- * This is a convenience wrapper around `getVaultConfig` for the most
- * commonly accessed configuration key in this plugin.
+ * This is a convenience wrapper around `getVaultConfig` for the most commonly accessed configuration key in this plugin.
  */
 export function isWikilinksEnabled(vault: Vault): boolean {
     const config = getVaultConfig(vault, "useMarkdownLinks");

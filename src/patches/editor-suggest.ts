@@ -35,31 +35,26 @@
  * This is fragile (depends on `chooser.values` being an undocumented internal), but it's the best we can do without Obsidian exposing line numbers in its suggestion values.
  */
 
-import { gfmSlugify, allocateUniqueSlug } from "./gfm-slugify";
-import { debugLog } from "./debug";
-import { isWikilinksEnabled } from "./adapters";
-import type { IEditorSuggestContext, SuggestionValue, EditorSuggestor, SuggestChooserInternal } from "./types";
+import { gfmSlugify, allocateUniqueSlug } from "../core/slugify";
+import { debugLog } from "../support/debug";
+import { isWikilinksEnabled } from "../support/adapters";
+import type { IEditorSuggestContext, SuggestionValue, EditorSuggestor, SuggestChooserInternal } from "../types";
 
 /**
  * Pure transformation pipeline for heading autocomplete suggestions.
  *
- * Applies 4 mutations in a fixed order to convert Obsidian's native heading
- * format into a GFM-compliant link. Extracted from the `selectSuggestion`
- * monkeypatch wrapper per TASK-1010 to enable independent unit testing
- * without mocking Obsidian's suggestor infrastructure.
+ * Applies 4 mutations in a fixed order to convert Obsidian's native heading format into a GFM-compliant link. Extracted from the `selectSuggestion` monkeypatch wrapper per TASK-1010 to enable independent unit testing without mocking Obsidian's suggestor infrastructure.
  *
  * ## Mutation order
  *
  * 1. **HTML stripping** — Remove inline HTML tags from heading aliases.
  * 2. **GFM slug resolution** — Convert Obsidian heading text to GFM slug.
- * 3. **Wikilink alias injection** — When wikilinks are enabled, set the
- *    pipe-alias so output is `[[file#slug|Original Heading]]`.
+ * 3. **Wikilink alias injection** — When wikilinks are enabled, set the pipe-alias so output is `[[file#slug|Original Heading]]`.
  * 4. **User affix application** — Apply prefix/suffix from plugin settings.
  *
  * @param suggestionValue - The suggestion object from Obsidian's EditorSuggest.
  * @param plugin - The plugin instance for settings and app access.
- * @returns The mutated suggestionValue and a flag indicating whether the
- *          subpath was modified.
+ * @returns The mutated suggestionValue and a flag indicating whether the subpath was modified.
  */
 export function transformSuggestion(
     suggestionValue: SuggestionValue,
@@ -228,7 +223,7 @@ export function applyEditorSuggestPatches(plugin: IEditorSuggestContext): () => 
     // GUARD: If we can't find the suggests array (e.g., Obsidian changed its internal API), bail out gracefully. The plugin will still work for link clicks and hovers — only autocomplete slug rewriting will be disabled.
     if (!Array.isArray(suggests)) {
         console.warn("[GFM Heading Links] Could not find editor suggests array");
-        return () => {};
+        return () => { };
     }
 
     const unpatchers: (() => void)[] = [];

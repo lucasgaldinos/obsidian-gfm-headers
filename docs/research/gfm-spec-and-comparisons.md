@@ -10,14 +10,14 @@ This document combines the architectural comparisons of Obsidian GFM plugins and
 
 ## 1. GFM Slugification Rules
 
-To correctly map markdown headings to GFM slugs, the following rules (based on GitHub's official algorithm) must be implemented:
+To correctly map markdown headings to GFM slugs, the plugin delegates to [`github-slugger`](https://github.com/Flet/github-slugger) (the same library used by GitHub and vendored by VS Code's Markdown preview), following these rules:
 
 1. **Lowercase**: Convert all letters to lowercase.
-2. **Unicode Preservation**: Do not strip non-ASCII letters (e.g., `é`, `Θ`, `ñ`). They are kept intact.
-3. **Punctuation**: Remove all punctuation and special characters *except* hyphens (`-`) and underscores (`_`).
-4. **Spaces**: Convert spaces to hyphens.
-5. **Formatting**: Markdown formatting marks (like `_` for italics or `*` for bold) are conceptually stripped by GitHub, but since we receive raw text from Obsidian's cache, we only apply the punctuation rules.
-6. **Hyphen Cleanup**: Collapse consecutive hyphens into a single hyphen, and trim leading/trailing hyphens.
+2. **Unicode Preservation**: Keep Unicode letters, decimal/letter numbers, and combining marks (e.g., `é`, `Θ`, `ñ`, CJK, Cyrillic).
+3. **Punctuation & Symbols**: Strip Unicode punctuation, symbol, control, format, unassigned, `Other_Number`, and non-ASCII separator categories — preserving `-`, connector punctuation (`_`), and ASCII spaces (` `).
+4. **Per-Space Hyphen Conversion**: Replace **each** ASCII space with `-` (`.replace(/ /g, "-")`).
+5. **Formatting**: Markdown formatting marks (like `_` for italics or `*` for bold) are conceptually stripped by GitHub, but since we receive raw text from Obsidian's cache, we only apply the `github-slugger` character rules.
+6. **No Collapsing or Boundary Trimming**: Consecutive hyphens are **not** collapsed and leading/trailing hyphens are **not** trimmed. Punctuation flanked by spaces therefore leaves multiple hyphens behind (matching GitHub and VS Code).
 7. **Duplicates**: If a slug already exists in the document, append `-1`, `-2`, etc.
 
 **Example Transformations:**
@@ -25,6 +25,9 @@ To correctly map markdown headings to GFM slugs, the following rules (based on G
 - `Hello World` → `hello-world`
 - `Café y Niño` → `café-y-niño`
 - `Red Hat-Based Distributions (CentOS, Fedora)` → `red-hat-based-distributions-centos-fedora`
+- `4. Conclusions / Recommendations` → `4-conclusions--recommendations`
+- `SEC-3: TLSv1.0 Allowed as Fallback - HIGH` → `sec-3-tlsv10-allowed-as-fallback---high`
+- `Plans (PLAN- files)` → `plans-plan--files`
 
 ## 2. Plugin Comparisons
 

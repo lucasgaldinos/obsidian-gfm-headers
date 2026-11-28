@@ -11,8 +11,7 @@
  * `TFile`) and our own `IndexCache`, we must mock all these dependencies.
  *
  * The mock strategy:
- * - **`mockPlugin`**: A minimal object matching the `GfmHeadingLinksPlugin` interface.
- *   All methods are `vi.fn()` stubs that return controlled values per test case.
+ * - **`mockFiles`** (`IFileResolver`) and **`mockIndexProvider`** (`IIndexProvider`): Minimal role-interface mocks whose methods are `vi.fn()` stubs returning controlled values per test case.
  * - **`vi.mocked()`**: Type-safe wrapper around Vitest's mock functions that
  *   preserves TypeScript types while allowing `.mockReturnValueOnce()` calls.
  * - **No file system**: We don't read actual files. The mock returns pre-built
@@ -31,7 +30,7 @@
  */
 
 import { describe, it, expect, vi } from "vitest";
-import { resolveGfmTarget } from "../resolve-target";
+import { resolveGfmTarget } from "../core/resolve-target";
 import type { DocumentIndex, AnchorTarget, IFileResolver, IIndexProvider } from "../types";
 import { TFile } from "obsidian";
 

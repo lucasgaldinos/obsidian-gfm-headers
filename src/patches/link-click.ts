@@ -1,18 +1,11 @@
 /**
  * Link Click Interceptor — GFM Slug Resolution for Navigation.
  *
- * This module monkeypatches Obsidian's `workspace.openLinkText` to intercept
- * link clicks and resolve GFM heading slugs. It uses the async resolution
- * pipeline (which includes HTML anchor scanning via `vault.read()`) and
- * delegates to Obsidian's native block navigation via virtual block injection.
+ * This module monkeypatches Obsidian's `workspace.openLinkText` to intercept link clicks and resolve GFM heading slugs. It uses the async resolution pipeline (which includes HTML anchor scanning via `vault.read()`) and delegates to Obsidian's native block navigation via virtual block injection.
  *
  * ## Architecture
  *
- * This file was extracted from `patch-workspace.ts` per TASK-1007 (SRP).
- * The hover preview interceptor is now in `patch-link-hover.ts`.
- * Both share the `injectVirtualBlock()` utility from `virtual-block.ts`
- * and the `resolveGfmTarget()` / `resolveGfmTargetSync()` functions from
- * `resolve-target.ts`.
+ * This file was extracted from `patch-workspace.ts` per TASK-1007 (SRP). The hover preview interceptor is now in `patches/link-hover.ts`. Both share the `injectVirtualBlock()` utility from `support/virtual-block.ts` and the `resolveGfmTarget()` / `resolveGfmTargetSync()` functions from `core/resolve-target.ts`.
  *
  * ## Data flow
  *
@@ -30,17 +23,16 @@
  */
 
 import { MarkdownView, View, type OpenViewState, type PaneType } from "obsidian";
-import type { ILinkPatchContext, AnchorTarget, ScrollableMode } from "./types";
-import { resolveGfmTarget } from "./resolve-target";
-import { injectVirtualBlock } from "./virtual-block";
-import { createFileResolver } from "./adapters";
+import type { ILinkPatchContext, AnchorTarget, ScrollableMode } from "../types";
+import { resolveGfmTarget } from "../core/resolve-target";
+import { injectVirtualBlock } from "../support/virtual-block";
+import { createFileResolver } from "../support/adapters";
 
 /**
  * Applies the `openLinkText` monkeypatch for GFM heading link click navigation.
  *
  * @param context - Plugin context providing app workspace/metadata access, the IndexCache, and user settings.
- * @returns A cleanup function that restores the original `openLinkText` method.
- *          Must be called during the plugin's `onunload` lifecycle.
+ * @returns A cleanup function that restores the original `openLinkText` method. Must be called during the plugin's `onunload` lifecycle.
  */
 export function applyClickPatch(context: ILinkPatchContext): () => void {
     const workspace = context.app.workspace;

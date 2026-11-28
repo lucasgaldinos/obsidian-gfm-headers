@@ -23,8 +23,8 @@
 
 import { describe, it, expect } from "vitest";
 import type { HeadingCache } from "obsidian";
-import { buildDocumentIndex } from "../document-index";
-import { scanHtmlAnchors } from "../html-anchor-scanner";
+import { buildDocumentIndex } from "../core/document-index";
+import { scanHtmlAnchors } from "../core/html-anchors";
 
 /**
  * Test suite for `buildDocumentIndex` — the heading-to-index function.
@@ -413,6 +413,44 @@ describe("buildDocumentIndex", () => {
 
     // Verify no ambiguous entries
     expect(index.get("commands-1")!).not.toBe(index.get("commands-1-1")!);
+  });
+
+  it("indexes headings with consecutive hyphens using github-slugger rules (issue #2)", () => {
+    const headings: HeadingCache[] = [
+      {
+        heading: "4. Conclusions / Recommendations",
+        level: 2,
+        position: { start: { line: 1, col: 0, offset: 0 }, end: { line: 1, col: 0, offset: 0 } },
+      },
+      {
+        heading: "4. Conclusions / Recommendations",
+        level: 2,
+        position: { start: { line: 5, col: 0, offset: 0 }, end: { line: 5, col: 0, offset: 0 } },
+      },
+      {
+        heading: "SEC-3: TLSv1.0 Allowed as Fallback - HIGH",
+        level: 2,
+        position: { start: { line: 10, col: 0, offset: 0 }, end: { line: 10, col: 0, offset: 0 } },
+      },
+      {
+        heading: "Plans (PLAN- files)",
+        level: 2,
+        position: { start: { line: 15, col: 0, offset: 0 }, end: { line: 15, col: 0, offset: 0 } },
+      },
+    ];
+
+    const index = buildDocumentIndex({ headings } as any);
+
+    expect(index.get("4-conclusions--recommendations")).toBeDefined();
+    expect((index.get("4-conclusions--recommendations") as any).line).toBe(1);
+    expect(index.get("4-conclusions--recommendations-1")).toBeDefined();
+    expect((index.get("4-conclusions--recommendations-1") as any).line).toBe(5);
+    expect(index.get("sec-3-tlsv10-allowed-as-fallback---high")).toBeDefined();
+    expect((index.get("sec-3-tlsv10-allowed-as-fallback---high") as any).line).toBe(10);
+    expect(index.get("plans-plan--files")).toBeDefined();
+    expect((index.get("plans-plan--files") as any).line).toBe(15);
+    // Old collapsed forms must not be indexed
+    expect(index.get("4-conclusions-recommendations")).toBeUndefined();
   });
 });
 

@@ -11,16 +11,15 @@
  * ## Architecture
  *
  * This file was extracted from `patch-workspace.ts` per TASK-1007 (SRP).
- * The click navigation interceptor is now in `patch-link-click.ts`.
- * Both share the `injectVirtualBlock()` utility from `virtual-block.ts`.
+ * The click navigation interceptor is now in `patches/link-click.ts`.
+ * Both share the `injectVirtualBlock()` utility from `support/virtual-block.ts`.
  *
  * ## Why synchronous?
  *
  * Obsidian's `trigger('hover-link')` event expects the payload to be mutated
  * synchronously. Using `await vault.read()` would return AFTER the event has
  * already been processed by the native hover plugin. The `resolveGfmTargetSync()`
- * function handles this constraint by using only the in-memory metadata cache
- * (no HTML anchor scanning, which requires file I/O).
+ * function handles this constraint by using only the in-memory metadata cache (no HTML anchor scanning, which requires file I/O).
  *
  * ## Data flow
  *
@@ -39,20 +38,18 @@
  * ```
  */
 
-import { resolveGfmTargetSync } from "./resolve-target";
-import { debugLog } from "./debug";
-import { isGfmSlug } from "./gfm-slugify";
-import { injectVirtualBlock } from "./virtual-block";
-import { createFileResolver, createMetadataReader } from "./adapters";
-import type { ILinkPatchContext, HoverEventPayload} from "./types";
+import { resolveGfmTargetSync } from "../core/resolve-target";
+import { debugLog } from "../support/debug";
+import { isGfmSlug } from "../core/slugify";
+import { injectVirtualBlock } from "../support/virtual-block";
+import { createFileResolver, createMetadataReader } from "../support/adapters";
+import type { ILinkPatchContext, HoverEventPayload } from "../types";
 
 /**
- * Applies the `trigger('hover-link')` monkeypatch for GFM heading link
- * Page Preview hover support.
+ * Applies the `trigger('hover-link')` monkeypatch for GFM heading link Page Preview hover support.
  *
  * @param context - The link patch context providing app, settings, and file resolver.
- * @returns A cleanup function that restores the original `trigger` method.
- *          Must be called during the plugin's `onunload` lifecycle.
+ * @returns A cleanup function that restores the original `trigger` method. Must be called during the plugin's `onunload` lifecycle.
  */
 export function applyHoverPatch(context: ILinkPatchContext): () => void {
     const workspace = context.app.workspace;

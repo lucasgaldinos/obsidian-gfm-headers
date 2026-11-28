@@ -28,14 +28,14 @@
  * ## Why this module exists separately
  *
  * Resolution logic is shared between two consumers:
- * 1. `patch-link-click.ts` — for link clicks (async, needs full resolution)
- * 2. `patch-link-hover.ts` — for hover previews (sync where possible)
+ * 1. `patches/link-click.ts` — for link clicks (async, needs full resolution)
+ * 2. `patches/link-hover.ts` — for hover previews (sync where possible)
  *
  * By centralizing the resolution in one function, both consumers get identical behavior without code duplication.
  */
 
 import { TFile } from "obsidian";
-import type { ResolutionResult, IIndexProvider, IFileResolver, IMetadataReader } from "./types";
+import type { ResolutionResult, IIndexProvider, IFileResolver, IMetadataReader } from "../types";
 import { buildDocumentIndex } from "./document-index";
 
 /**
@@ -56,7 +56,7 @@ function resolveTargetFile(
 /**
  * Resolves a GFM-formatted link fragment to a concrete navigation target.
  *
- * This is THE function that makes GFM links work. It's called from `patch-link-click.ts` and `patch-link-hover.ts` whenever a user clicks or hovers a link containing `#`.
+ * This is THE function that makes GFM links work. It's called from `patches/link-click.ts` and `patches/link-hover.ts` whenever a user clicks or hovers a link containing `#`.
  *
  * ## The GFM slug detection heuristic
  *

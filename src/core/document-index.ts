@@ -34,8 +34,8 @@ import type { CachedMetadata } from "obsidian";
 
 // HeadingCache is used implicitly via CachedMetadata.heading
 
-import type { DocumentIndex, HeadingAnchorTarget } from "./types";
-import { gfmSlugify, allocateUniqueSlug } from "./gfm-slugify";
+import type { DocumentIndex, HeadingAnchorTarget } from "../types";
+import { gfmSlugify, allocateUniqueSlug } from "./slugify";
 
 /**
  * Builds a complete document index from Obsidian's cached heading metadata.
@@ -73,7 +73,7 @@ import { gfmSlugify, allocateUniqueSlug } from "./gfm-slugify";
  *
  * ### Step 3: Position object construction
  *
- * We construct a synthetic `position` object that spans the entire section (from heading start to section end). This is critical for the virtual block injection trick used in `patch-link-click.ts` and `patch-link-hover.ts` — Obsidian's native scrolling needs a position range to know where the "block" is.
+ * We construct a synthetic `position` object that spans the entire section (from heading start to section end). This is critical for the virtual block injection trick used in `patches/link-click.ts` and `patches/link-hover.ts` — Obsidian's native scrolling needs a position range to know where the "block" is.
  *
  * ### Step 4: Map insertion
  *

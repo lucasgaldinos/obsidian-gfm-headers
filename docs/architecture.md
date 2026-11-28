@@ -60,25 +60,25 @@ classDiagram
         +saveSettings()
     }
 
-    class patchLinkClick["<a href='../src/patch-link-click.ts'>patchLinkClick</a>"] {
+    class patchLinkClick["<a href='../src/patches/link-click.ts'>link-click</a>"] {
         <<module>>
-        +applyClickPatch(plugin) () => void
+        +applyClickPatch(context) () => void
         -revealTargetInView(view, target) void
     }
 
-    class patchLinkHover["<a href='../src/patch-link-hover.ts'>patchLinkHover</a>"] {
+    class patchLinkHover["<a href='../src/patches/link-hover.ts'>link-hover</a>"] {
         <<module>>
-        +applyHoverPatch(plugin) () => void
+        +applyHoverPatch(context) () => void
     }
 
-    class patchEditorSuggest["<a href='../src/patch-editor-suggest.ts'>patchEditorSuggest</a>"] {
+    class patchEditorSuggest["<a href='../src/patches/editor-suggest.ts'>editor-suggest</a>"] {
         <<module>>
         +applyEditorSuggestPatches(plugin) () => void
         +transformSuggestion(value, plugin) object
         +resolveHeadingOccurrence(headings, headingText, level, occurrenceIndex) string | null
     }
 
-    class IndexCache["<a href='../src/index-cache.ts'>IndexCache</a>"] {
+    class IndexCache["<a href='../src/core/index-cache.ts'>IndexCache</a>"] {
         -cache: Map~string, Promise~DocumentIndex~~
         +get(file: TFile) Promise~DocumentIndex~
         -computeIndex(file: TFile) Promise~DocumentIndex~
@@ -86,29 +86,30 @@ classDiagram
         +invalidateRename(oldPath, newPath)
     }
 
-    class documentIndex["<a href='../src/document-index.ts'>documentIndex</a>"] {
+    class documentIndex["<a href='../src/core/document-index.ts'>document-index</a>"] {
         <<module>>
         +buildDocumentIndex(cache) DocumentIndex
     }
 
-    class htmlAnchorScanner["<a href='../src/html-anchor-scanner.ts'>htmlAnchorScanner</a>"] {
+    class htmlAnchorScanner["<a href='../src/core/html-anchors.ts'>html-anchors</a>"] {
         <<module>>
         +scanHtmlAnchors(fileContent) HtmlAnchorTarget[]
     }
 
-    class gfmSlugify["<a href='../src/gfm-slugify.ts'>gfmSlugify</a>"] {
+    class gfmSlugify["<a href='../src/core/slugify.ts'>slugify</a>"] {
         <<module>>
         +gfmSlugify(text: string) string
+        +allocateUniqueSlug(baseSlug, usedSlugs) string
         +isGfmSlug(slug: string) boolean
     }
 
-    class resolveTarget["<a href='../src/resolve-target.ts'>resolveTarget</a>"] {
+    class resolveTarget["<a href='../src/core/resolve-target.ts'>resolve-target</a>"] {
         <<module>>
         +resolveGfmTarget(files, indexProvider, notePath, normalizedSlug, sourcePath) Promise~ResolutionResult~
         +resolveGfmTargetSync(files, metadata, notePath, normalizedSlug, sourcePath) ResolutionResult
     }
 
-    class adapters["<a href='../src/adapters.ts'>adapters</a>"] {
+    class adapters["<a href='../src/support/adapters.ts'>adapters</a>"] {
         <<module>>
         +createFileResolver(app) IFileResolver
         +createMetadataReader(app) IMetadataReader
@@ -116,20 +117,20 @@ classDiagram
         +isWikilinksEnabled(vault) boolean
     }
 
-    class virtualBlock["<a href='../src/virtual-block.ts'>virtualBlock</a>"] {
+    class virtualBlock["<a href='../src/support/virtual-block.ts'>virtual-block</a>"] {
         <<module>>
         +injectVirtualBlock(cache, slug, position, prefix) () => void
         +VIRTUAL_BLOCK_CLEANUP_MS: number
     }
 
-    class settings["<a href='../src/settings.ts'>settings</a>"] {
+    class settings["<a href='../src/settings/settings.ts'>settings</a>"] {
         <<module>>
         +GfmSettingsTab
         +GfmSettings
         +DEFAULT_SETTINGS
     }
 
-    class debug["<a href='../src/debug.ts'>debug</a>"] {
+    class debug["<a href='../src/support/debug.ts'>debug</a>"] {
         <<module>>
         +debugLog(event, payload?) void
         +DEBUG_ENABLED: boolean
@@ -243,8 +244,8 @@ config:
     curve: linear
 ---
 flowchart TD
-    M["metadataCache: 'changed'"] --> Inv["<a href='../src/index-cache.ts'>IndexCache.invalidate</a>"]
-    R["vault: 'rename'"] --> InvR["<a href='../src/index-cache.ts'>IndexCache.invalidateRename</a>"]
+    M["metadataCache: 'changed'"] --> Inv["<a href='../src/core/index-cache.ts'>IndexCache.invalidate</a>"]
+    R["vault: 'rename'"] --> InvR["<a href='../src/core/index-cache.ts'>IndexCache.invalidateRename</a>"]
     D["vault: 'delete'"] --> Inv
 ```
 
@@ -266,9 +267,9 @@ config:
 flowchart TD
     AS["User types [[# "] --> ES["Obsidian shows Native Suggestions"]
     ES --> SEL["User selects a Heading"]
-    SEL --> PES["<a href='../src/patch-editor-suggest.ts'>patchEditorSuggest intercepts selection</a>"]
-    PES --> SLUG["<a href='../src/gfm-slugify.ts'>gfmSlugify converts native heading</a>"]
-    SLUG --> INS["<a href='../src/patch-editor-suggest.ts'>Injects [[#gfm-slug]] instead of native</a>"]
+    SEL --> PES["<a href='../src/patches/editor-suggest.ts'>editor-suggest intercepts selection</a>"]
+    PES --> SLUG["<a href='../src/core/slugify.ts'>gfmSlugify converts native heading</a>"]
+    SLUG --> INS["<a href='../src/patches/editor-suggest.ts'>Injects [[#gfm-slug]] instead of native</a>"]
 ```
 
 ### 2.3 Page Preview (Hovering Links)
@@ -283,14 +284,14 @@ config:
     curve: linear
 ---
 flowchart TD
-    HOV["User hovers a link"] --> TRIG["<a href='../src/patch-link-hover.ts'>applyHoverPatch intercepts workspace.trigger</a>"]
-    TRIG --> GUARD{"<a href='../src/gfm-slugify.ts'>isGfmSlug(slug)?</a>"}
-    GUARD -- Yes --> TRES["<a href='../src/resolve-target.ts'>resolveGfmTargetSync (metadata cache only)</a>"]
+    HOV["User hovers a link"] --> TRIG["<a href='../src/patches/link-hover.ts'>applyHoverPatch intercepts workspace.trigger</a>"]
+    TRIG --> GUARD{"<a href='../src/core/slugify.ts'>isGfmSlug(slug)?</a>"}
+    GUARD -- Yes --> TRES["<a href='../src/core/resolve-target.ts'>resolveGfmTargetSync (metadata cache only)</a>"]
     TRES --> TSLUG{"Target found?"}
-    TSLUG -- Heading --> TINJ["<a href='../src/virtual-block.ts'>injectVirtualBlock into cache.blocks</a>"]
-    TINJ --> TMOD["<a href='../src/patch-link-hover.ts'>Rewrite payload.linktext to #^gfm-{slug}</a>"]
+    TSLUG -- Heading --> TINJ["<a href='../src/support/virtual-block.ts'>injectVirtualBlock into cache.blocks</a>"]
+    TINJ --> TMOD["<a href='../src/patches/link-hover.ts'>Rewrite payload.linktext to #^gfm-{slug}</a>"]
     TMOD --> TNAT["Call originalTrigger"]
-    TNAT --> CLEAN["<a href='../src/virtual-block.ts'>Cleanup virtual block after 1.5s</a>"]
+    TNAT --> CLEAN["<a href='../src/support/virtual-block.ts'>Cleanup virtual block after 1.5s</a>"]
 
     GUARD -- No --> TNAT2["Call originalTrigger (passthrough)"]
     TSLUG -- No/HTML anchor --> TNAT2
@@ -308,21 +309,21 @@ config:
     curve: linear
 ---
 flowchart TD
-    LC["User clicks a link"] --> LCOPEN["<a href='../src/patch-link-click.ts'>applyClickPatch intercepts openLinkText</a>"]
-    LCOPEN --> PARSE["<a href='../src/patch-link-click.ts'>Parse linktext → notePath + slug</a>"]
-    PARSE --> GUARD{"<a href='../src/gfm-slugify.ts'>isGfmSlug(slug)?</a>"}
-    GUARD -- Yes --> LRES["<a href='../src/resolve-target.ts'>resolveGfmTarget (async, full pipeline)</a>"]
+    LC["User clicks a link"] --> LCOPEN["<a href='../src/patches/link-click.ts'>applyClickPatch intercepts openLinkText</a>"]
+    LCOPEN --> PARSE["<a href='../src/patches/link-click.ts'>Parse linktext → notePath + slug</a>"]
+    PARSE --> GUARD{"<a href='../src/core/slugify.ts'>isGfmSlug(slug)?</a>"}
+    GUARD -- Yes --> LRES["<a href='../src/core/resolve-target.ts'>resolveGfmTarget (async, full pipeline)</a>"]
     GUARD -- No --> PASSTHRU["Call originalOpenLinkText"]
-    LRES --> LCACHE["<a href='../src/index-cache.ts'>IndexCache.get</a>"]
+    LRES --> LCACHE["<a href='../src/core/index-cache.ts'>IndexCache.get</a>"]
     LCACHE --> LFOUND{"Target Found?"}
 
-    LFOUND -- Heading --> LINJ["<a href='../src/virtual-block.ts'>injectVirtualBlock into cache.blocks</a>"]
-    LINJ --> LNAT["<a href='../src/patch-link-click.ts'>Call originalOpenLinkText with #^gfm-click-{slug}</a>"]
+    LFOUND -- Heading --> LINJ["<a href='../src/support/virtual-block.ts'>injectVirtualBlock into cache.blocks</a>"]
+    LINJ --> LNAT["<a href='../src/patches/link-click.ts'>Call originalOpenLinkText with #^gfm-click-{slug}</a>"]
     LNAT --> SCROLL["Obsidian native block navigation → scroll + highlight"]
-    SCROLL --> DEL1["<a href='../src/virtual-block.ts'>Cleanup virtual block after 1.5s</a>"]
+    SCROLL --> DEL1["<a href='../src/support/virtual-block.ts'>Cleanup virtual block after 1.5s</a>"]
 
     LFOUND -- HTML Anchor --> LOPEN["Open file without hash"]
-    LOPEN --> LREV["revealTargetInView (manual scroll + highlight, in patch-link-click.ts)"]
+    LOPEN --> LREV["revealTargetInView (manual scroll + highlight, in patches/link-click.ts)"]
 
     LFOUND -- No / Passthrough --> PASSTHRU
 ```
@@ -342,10 +343,10 @@ config:
 ---
 sequenceDiagram
     actor User
-    participant Editor as <a href='../src/patch-editor-suggest.ts'>Editor Suggest Patch</a>
-    participant Click as <a href='../src/patch-link-click.ts'>Click Patch (openLinkText)</a>
-    participant Hover as <a href='../src/patch-link-hover.ts'>Hover Patch (trigger)</a>
-    participant Resolver as <a href='../src/index-cache.ts'>IndexCache / resolveTarget</a>
+    participant Editor as <a href='../src/patches/editor-suggest.ts'>Editor Suggest Patch</a>
+    participant Click as <a href='../src/patches/link-click.ts'>Click Patch (openLinkText)</a>
+    participant Hover as <a href='../src/patches/link-hover.ts'>Hover Patch (trigger)</a>
+    participant Resolver as <a href='../src/core/index-cache.ts'>IndexCache / resolveTarget</a>
     participant Obsidian as Obsidian Native APIs
 
     %% 1. Writing the Link
@@ -449,7 +450,7 @@ The repository uses a two-branch model to keep debug logging out of production b
 | `main` | `false` | Production — clean console, tagged releases. Push tags here for GitHub Releases. |
 | `dev` | `true` | Development — full `debugLog()` instrumentation. Feature branches branch from here. |
 
-The `DEBUG_ENABLED` flag in `src/debug.ts` is a single boolean constant. When `false`, the `debugLog()` function becomes a no-op — no console output, zero runtime overhead. When `true`, all 15 diagnostic event types are traceable in the browser console.
+The `DEBUG_ENABLED` flag in `src/support/debug.ts` is a single boolean constant. When `false`, the `debugLog()` function becomes a no-op — no console output, zero runtime overhead. When `true`, all 15 diagnostic event types are traceable in the browser console.
 
 ### Release Workflow
 

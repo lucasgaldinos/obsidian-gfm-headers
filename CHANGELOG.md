@@ -17,6 +17,26 @@ The format is based on [Keep a Changelog][keepachangelog], and this project adhe
 [keepachangelog]: https://keepachangelog.com/en/1.1.0/
 [semver]: https://semver.org/spec/v2.0.0.html
 
+## [1.6.0 Unreleased][]
+
+### Added
+
+### Changed
+
+### Removed
+
+### Fixed
+
+## [1.5.0][] — 2026-11-27
+
+### Changed
+
+- **Source directory reorganization:** Reorganized flat `src/` modules into `src/core/`, `src/patches/`, `src/settings/`, and `src/support/`. Updated `package.json` `lint` glob to `'src/**/*.ts'` and refreshed `docs/architecture.md` module links.
+
+### Fixed
+
+- **Exact `github-slugger` parity ([#2](https://github.com/lucasgaldinos/obsidian-gfm-headers/issues/2)):** `gfmSlugify()` now delegates directly to `github-slugger` instead of collapsing whitespace/hyphen runs or trimming boundary hyphens. GFM anchors with consecutive hyphens (e.g. `#4-conclusions--recommendations`, `#sec-3-tlsv10-allowed-as-fallback---high`, `#plans-plan--files`) now resolve on click/hover and are generated accurately by autocomplete, matching GitHub and VS Code.
+
 ## [1.4.0][] — 2026-07-29
 
 ### Changed
@@ -34,16 +54,6 @@ The format is based on [Keep a Changelog][keepachangelog], and this project adhe
 ### Removed
 
 - **`normalizeSlug` deleted.** The function was a fossil from when affixes went on slugs (pre-TASK-1406). Affixes now live exclusively on display text (`heading`/`alias`). The slug path is a clean pipe: `rawSlug → isGfmSlug → resolve`. No normalization layer, no affix-stripping, no URL-decoding (GFM slugs cannot contain `%XX`).
-
-## [1.5.0 Unreleased][]
-
-### Added
-
-### Changed
-
-### Removed
-
-### Fixed
 
 ## [1.3.8][] — 2026-07-21
 
@@ -242,6 +252,7 @@ The format is based on [Keep a Changelog][keepachangelog], and this project adhe
 - Reading-view fallback via `MutationObserver` for dynamically-added `.internal-link` elements.
 - Editing-mode (Source & Live Preview) link interception via a CM6 `ViewPlugin.fromClass` extension that captures mousedown events.
 
+[1.5.0]: https://github.com/lucasgaldinos/obsidian-gfm-headers/releases/tag/1.5.0
 [1.4.0]: https://github.com/lucasgaldinos/obsidian-gfm-headers/releases/tag/1.4.0
 [1.3.8]: https://github.com/lucasgaldinos/obsidian-gfm-headers/releases/tag/1.3.8
 [1.3.1]: <https://github.com/lucasgaldinos/obsidian-gfm-headers/releases/tag/1.3.1>
