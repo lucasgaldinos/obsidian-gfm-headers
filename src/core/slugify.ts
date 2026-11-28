@@ -4,70 +4,39 @@
  * This module is the single source of truth for all slug-related operations: generation (gfmSlugify), collision resolution (allocateUniqueSlug), and detection (isGfmSlug).
  */
 
+import { slug as githubSlug } from "github-slugger";
+
 /**
  * Converts a human-readable heading string into a GFM-compliant URL slug.
  *
- * This is the canonical slugification function used throughout the plugin. Every other module that needs to generate or match GFM slugs calls this function, ensuring consistency. If the slug rules ever need to change (e.g., to match a GitHub specification update), they only need to change in this one place.
+ * Delegates to `github-slugger` — the same library used by GitHub and vendored by VS Code's Markdown preview — so index keys and autocomplete output match GitHub/VS Code anchors exactly.
  *
- * ## Transformation pipeline
+ * ## Transformation semantics (`github-slugger`)
  *
- * The function applies five transformations in sequence. The order matters: we lowercase and strip punctuation BEFORE replacing whitespace, because punctuation characters next to spaces would otherwise create double hyphens.
- *
- * 1. **`.toLowerCase()`** — Normalize case. GFM slugs are always lowercase. This uses JavaScript's default locale-aware lowercasing, which correctly handles most scripts (Turkish İ is a known edge case, but extremely unlikely to affect markdown headings).
- *
- * 2. **`.replace(/[^\p{L}\p{N}\s\-_]/gu, '')`** — Strip punctuation.
- *
- *    The regex keeps only:
- *    - `\p{L}`: Unicode letters (any script)
- *    - `\p{N}`: Unicode numbers
- *    - `\s`: Whitespace (to be replaced in step 4)
- *    - `\-`: Literal hyphens
- *    - `_`: Underscores (GFM preserves these)
- *    Everything else (commas, periods, exclamation marks, emoji, symbols) is removed entirely.
- *
- * 3. **`.trim()`** — Remove leading and trailing whitespace. This prevents leading/trailing hyphens from forming in step 4.
- *
- *    Example: `"  hello  "` → `"hello"` (after trim) → `"hello"` vs. without trim: `"  hello  "` → `"--hello--"` → `"-hello-"` (ugly).
- *
- * 4. **`.replace(/\s+/g, '-')`** — Replace whitespace sequences with hyphens. Multiple consecutive spaces/tabs/newlines become a single hyphen.
- *
- *    `"hello   world"` → `"hello-world"` (not `"hello---world"`).
- *
- * 5. **`.replace(/-+/g, '-')`** — Collapse consecutive hyphens.  If step 2 removed punctuation that was surrounded by hyphens (or if the  input already had multiple hyphens), this collapses them.
- *
- *    `"a - b"` → after step 2: `"a  - b"` → after step 4: `"a---b"` → `"a-b"`.
- *
- * 6. **`.replace(/^-+|-+$/g, '')`** — Trim leading/trailing hyphens. If the input started or ended with punctuation that was stripped, the resulting slug shouldn't have hyphens at the boundaries.
- *
- *    `"-hello-"` → `"hello"`.
+ * 1. **Lowercase** — Normalizes case via `.toLowerCase()`.
+ * 2. **Strip non-anchor Unicode categories** — Removes punctuation (except `-` and connector punctuation like `_`), symbols, control/format/unassigned chars, `Other_Number`, and non-ASCII separators while preserving Unicode letters, decimal/letter numbers, and combining marks.
+ * 3. **Replace each ASCII space with `-`** — `.replace(/ /g, "-")`. Consecutive spaces/hyphens are **not** collapsed and leading/trailing hyphens are **not** trimmed, so punctuation flanked by spaces leaves doubled/tripled hyphens intact (e.g., `"4. Conclusions / Recommendations"` → `"4-conclusions--recommendations"`).
  *
  * @param text - The raw heading text as it appears in the markdown source,
- *               e.g., `"My Heading"`, `"## Getting Started"`, `"Café & Crème"`.
- *               Note: the `#` marks and leading whitespace should already be
+ *               e.g., `"My Heading"`, `"4. Conclusions / Recommendations"`, `"Café & Crème"`.
+ *               Note: the `#` marks and surrounding heading whitespace are already
  *               stripped by Obsidian's parser before this is called.
  * @returns The GFM-compliant slug string. May be empty string `""` if the
- *          input consisted entirely of punctuation/whitespace (unlikely for
- *          real headings, but handled gracefully).
+ *          input consisted entirely of stripped punctuation/symbols.
  *
  * @example
  * ```ts
- * gfmSlugify("Hello World")           // → "hello-world"
- * gfmSlugify("My Heading: Part 1")    // → "my-heading-part-1"
- * gfmSlugify("Café & Crème")          // → "café-crème"
- * gfmSlugify("  Multiple   Spaces  ") // → "multiple-spaces"
- * gfmSlugify("keep_underscores")      // → "keep_underscores"
- * gfmSlugify("你好，世界！")            // → "你好世界"
- * gfmSlugify("---")                   // → ""
+ * gfmSlugify("Hello World")                              // → "hello-world"
+ * gfmSlugify("4. Conclusions / Recommendations")         // → "4-conclusions--recommendations"
+ * gfmSlugify("SEC-3: TLSv1.0 Allowed as Fallback - HIGH") // → "sec-3-tlsv10-allowed-as-fallback---high"
+ * gfmSlugify("Plans (PLAN- files)")                      // → "plans-plan--files"
+ * gfmSlugify("Café & Crème")                             // → "café--crème"
+ * gfmSlugify("keep_underscores")                         // → "keep_underscores"
+ * gfmSlugify("你好，世界！")                               // → "你好世界"
  * ```
  */
 export function gfmSlugify(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s\-_]/gu, "")
-    .trim()
-    .replace(/\s+/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/^-+|-+$/g, "");
+  return githubSlug(text);
 }
 
 /**

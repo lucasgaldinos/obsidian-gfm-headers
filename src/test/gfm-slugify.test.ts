@@ -7,11 +7,11 @@
  *
  * 1. **Case normalization** — Verifies that all input is lowercased.
  * 2. **Underscore preservation** — GFM keeps underscores, unlike some sluggers.
- * 3. **Whitespace → hyphen** — Spaces and tabs become single hyphens.
- * 4. **Punctuation stripping** — Commas, periods, exclamation marks, etc. are removed.
+ * 3. **Per-space hyphen conversion** — Each ASCII space becomes `-` (no collapsing).
+ * 4. **Punctuation stripping** — Commas, periods, slashes, ampersands, etc. are removed without collapsing adjacent spaces.
  * 5. **Unicode preservation** — Non-Latin scripts (CJK, Cyrillic, accented Latin) are kept.
- * 6. **Hyphen collapsing** — Multiple consecutive hyphens become one.
- * 7. **Boundary trimming** — Leading and trailing hyphens are removed.
+ * 6. **Hyphen preservation (`github-slugger` parity)** — Consecutive and boundary hyphens are preserved verbatim (Issue #2).
+ * 7. **Edge cases** — Degenerate, numeric, mixed underscore/hyphen, and symbol-only inputs.
  *
  * ## Running these tests
  *
@@ -71,18 +71,16 @@ describe("gfmSlugify", () => {
      * - Multiple spaces → single hyphen (collapse behavior)
      * - Leading/trailing spaces → trimmed
      */
-    it("preserves underscores and replaces whitespace with hyphens", () => {
+    it("preserves underscores and replaces each space with a hyphen", () => {
         // Underscores survive the transformation intact.
         // "Hello_World" → "hello_world" (not "hello-world"!)
         expect(gfmSlugify("Hello_World")).toBe("hello_world");
 
-        // Three spaces between words → single hyphen.
-        // Verifies that \s+ matches the entire whitespace run.
-        expect(gfmSlugify("Hello   World")).toBe("hello-world");
+        // Each space becomes its own hyphen (github-slugger does not collapse spaces).
+        expect(gfmSlugify("Hello   World")).toBe("hello---world");
 
-        // Leading and trailing spaces are trimmed before hyphen conversion,
-        // so they don't produce boundary hyphens.
-        expect(gfmSlugify("  Spaces at ends  ")).toBe("spaces-at-ends");
+        // Leading and trailing spaces become leading/trailing hyphens when present in raw input.
+        expect(gfmSlugify("  Spaces at ends  ")).toBe("--spaces-at-ends--");
     });
 
     /**
@@ -93,27 +91,21 @@ describe("gfmSlugify", () => {
      * - Symbols: & * + = / \ @ # $ % ^ etc.
      * - Emoji and other Unicode symbols
      *
-     * The punctuation is removed entirely (not replaced with hyphens).  The whitespace around the punctuation is what creates the hyphens  in the final slug.
-     *
-     * Example trace for "Hello, World!":
-     *   toLowerCase: "hello, world!"
-     *   strip punct: "hello world"     (comma and exclamation removed)
-     *   trim:        "hello world"
-     *   spaces→- :   "hello-world"
+     * Punctuation is removed without collapsing surrounding spaces, so
+     * punctuation with a space on both sides leaves two hyphens behind.
      */
-    it("strips punctuation", () => {
+    it("strips punctuation without collapsing surrounding spaces", () => {
         // Comma and exclamation mark removed
         expect(gfmSlugify("Hello, World!")).toBe("hello-world");
 
         // Question mark and period removed
         expect(gfmSlugify("What? Yes.")).toBe("what-yes");
 
-        // Apostrophe removed (controversial — some users might expect "its"
-        // but GFM strips the apostrophe, making "it's" → "its")
+        // Apostrophe removed ("it's" → "its")
         expect(gfmSlugify("It's a test")).toBe("its-a-test");
 
-        // Ampersand removed
-        expect(gfmSlugify("Test & Trial")).toBe("test-trial");
+        // Ampersand flanked by spaces → two hyphens (github-slugger parity)
+        expect(gfmSlugify("Test & Trial")).toBe("test--trial");
     });
 
     /**
@@ -124,84 +116,46 @@ describe("gfmSlugify", () => {
      * - CJK: 你好 (Chinese), 日本語 (Japanese), 한국어 (Korean)
      * - Cyrillic: привет (Russian)
      * - Arabic, Hebrew, Thai, Devanagari, etc.
-     *
-     * If this test fails, it means the regex is using ASCII-only character classes (like [a-zA-Z]) instead of Unicode-aware ones (\p{L}\p{N}).
-     *
-     * Note: CJK characters have no spaces between them, so they pass through the whitespace→hyphen step unchanged. This matches GitHub's behavior:
-     * - "你好世界" (no spaces) → "你好世界" (unchanged).
-     * - "你好，世界！" (with Chinese punctuation) → "你好世界" (punctuation removed).
      */
     it("preserves unicode characters", () => {
         // Accented Latin characters are preserved (not stripped or ASCII-folded)
         expect(gfmSlugify("Héllo Wørld")).toBe("héllo-wørld");
 
         // Chinese characters: letters preserved, punctuation removed
-        // 你好，世界！ → 你好世界 (commas and exclamation marks are punctuation)
         expect(gfmSlugify("你好，世界！")).toBe("你好世界");
 
         // Cyrillic characters: preserved and lowercased
-        // Привет → привет (Cyrillic has case, and toLowerCase() handles it)
         expect(gfmSlugify("Привет мир")).toBe("привет-мир");
     });
 
     /**
-     * CONSECUTIVE HYPHEN COLLAPSING
+     * GITHUB-SLUGGER PARITY — PRESERVING HYPHEN RUNS & BOUNDARY HYPHENS (Issue #2)
      *
-     * When punctuation between words is removed, the spaces around it become hyphens, potentially creating multiple consecutive hyphens. GFM collapses these into a single hyphen.
-     *
-     * Example: "a - b"
-     *   toLowerCase: "a - b"
-     *   strip punct: "a  - b"    (nothing stripped, hyphen is kept)
-     *   trim:        "a  - b"
-     *   spaces→- :   "a---b"     (two spaces + one hyphen = three hyphens)
-     *   collapse:    "a-b"       (three hyphens → one)
-     *
-     * Example: "a --- b"
-     *   toLowerCase: "a --- b"
-     *   strip punct: "a --- b"   (hyphens preserved)
-     *   trim:        "a --- b"
-     *   spaces→- :   "a------b"  (two spaces + three hyphens = six hyphens)
-     *   collapse:    "a-b"       (six hyphens → one)
+     * github-slugger does NOT collapse consecutive hyphens and does NOT trim
+     * leading or trailing hyphens. Punctuation surrounded by spaces leaves
+     * multiple hyphens in the resulting anchor.
      */
-    it("collapses consecutive hyphens", () => {
-        // "a - b": the spaces around the hyphen create "a--b" or "a---b"
-        // which gets collapsed to "a-b"
-        expect(gfmSlugify("a - b")).toBe("a-b");
+    it("preserves consecutive and boundary hyphens (github-slugger parity, issue #2)", () => {
+        // Exact repro cases from GitHub issue #2
+        expect(gfmSlugify("4. Conclusions / Recommendations")).toBe("4-conclusions--recommendations");
+        expect(gfmSlugify("SEC-3: TLSv1.0 Allowed as Fallback - HIGH")).toBe("sec-3-tlsv10-allowed-as-fallback---high");
+        expect(gfmSlugify("Plans (PLAN- files)")).toBe("plans-plan--files");
+        expect(gfmSlugify("Café & Crème")).toBe("café--crème");
 
-        // "a --- b": multiple existing hyphens plus spaces → collapsed to one
-        expect(gfmSlugify("a --- b")).toBe("a-b");
-    });
+        // Spaced hyphens preserve every space and hyphen
+        expect(gfmSlugify("a - b")).toBe("a---b");
+        expect(gfmSlugify("a --- b")).toBe("a-----b");
 
-    /**
-     * BOUNDARY HYPHEN TRIMMING
-     *
-     * If the input starts or ends with characters that become hyphens (or are punctuation that gets removed, leaving hyphens at boundaries), those boundary hyphens must be stripped.
-     *
-     * This is the LAST step in the pipeline to catch hyphens that were introduced by earlier transformations.
-     *
-     * Edge case: if the ENTIRE input is punctuation/hyphens, the result should be an empty string "". This is technically valid — it means the heading has no meaningful content.
-     */
-    it("strips leading and trailing hyphens", () => {
-        // Hyphens at both ends → stripped
-        expect(gfmSlugify("-hello-")).toBe("hello");
-
-        // Multiple hyphens at both ends → all stripped
-        expect(gfmSlugify("---hello-world---")).toBe("hello-world");
-
-        // Entirely hyphens → empty string
-        // This is a degenerate case: a heading consisting only of hyphens.
-        // An empty slug is technically valid but won't match anything useful.
-        expect(gfmSlugify("---")).toBe("");
+        // Leading/trailing hyphens are preserved, not stripped
+        expect(gfmSlugify("-hello-")).toBe("-hello-");
+        expect(gfmSlugify("---hello-world---")).toBe("---hello-world---");
+        expect(gfmSlugify("---")).toBe("---");
     });
 
     /**
      * EDGE CASES — DEGENERATE AND UNUSUAL INPUTS
      *
-     * These test cases verify that the slug function handles inputs that
-     * are unlikely in real markdown headings but could appear in edge
-     * scenarios (imported content, programmatic generation, user error).
-     *
-     * Added per TASK-0905.
+     * Added per TASK-0905, updated for github-slugger parity (Issue #2).
      */
     it("handles degenerate inputs", () => {
         // Empty string: no content to slugify
@@ -210,8 +164,8 @@ describe("gfmSlugify", () => {
         // Pure punctuation: everything stripped, empty result
         expect(gfmSlugify("!!!???")).toBe("");
 
-        // Only whitespace: trimmed to nothing
-        expect(gfmSlugify("   ")).toBe("");
+        // Only spaces: each space maps to a hyphen in github-slugger
+        expect(gfmSlugify("   ")).toBe("---");
     });
 
     /**
@@ -332,6 +286,13 @@ describe("isGfmSlug", () => {
     it("accepts slugs starting with numbers", () => {
         expect(isGfmSlug("1-introduction")).toBe(true);
         expect(isGfmSlug("123-test")).toBe(true);
+    });
+
+    it("accepts slugs with consecutive or boundary hyphens (issue #2)", () => {
+        expect(isGfmSlug("4-conclusions--recommendations")).toBe(true);
+        expect(isGfmSlug("sec-3-tlsv10-allowed-as-fallback---high")).toBe(true);
+        expect(isGfmSlug("plans-plan--files")).toBe(true);
+        expect(isGfmSlug("-hello-")).toBe(true);
     });
 
     it("rejects slugs with uppercase among affix chars", () => {
